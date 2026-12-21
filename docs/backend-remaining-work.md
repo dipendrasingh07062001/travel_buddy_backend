@@ -14,6 +14,12 @@ Frontend/UI implementation belongs to the Flutter developer.
   community responses (not on trip or post destination objects). Changes are
   version-checked under a row lock and audited as `COVER_IMAGE_SET` and
   `COVER_IMAGE_REMOVED`.
+- Dependency security update (December 2026 advisories, PR #69): CI's high-severity
+  audit gate passes again. In-range patches for `cross-spawn`,
+  `websocket-driver`, Vite, `fast-xml-parser`, `semver` and dev tooling; an
+  in-range Firestore update; and an `effect` 3.22.6 override for the Prisma
+  CLI. Two moderate `glob`/`minimatch` findings under Swagger UI are accepted
+  and documented in [dependency security](dependency-security.md).
 - Admin account detail (fourth admin panel step, PR #67): staff can open
   one account's moderation detail (`GET /admin/users/:userId`). It shows the
   account state and deletion dates, verified-contact flags (never the
