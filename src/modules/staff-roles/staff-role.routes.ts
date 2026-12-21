@@ -16,6 +16,7 @@ import {
   type StaffRoleDependencies,
   type StaffRoleRepository,
 } from './staff-role.types.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 interface UserParams {
   userId: string;
@@ -54,7 +55,7 @@ async function registerScopedRoutes(
     {
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.staffRoles],
         summary: 'Grant or remove the moderator role (administrators only)',
         description:
           'role MODERATOR grants the moderator role to an active account; role USER removes it. Administrator accounts and your own account cannot be changed here; administrators are managed with the database CLI. Repeating a request changes nothing and returns changed: false. claimedReportCount is the number of reports the account still has under review.',

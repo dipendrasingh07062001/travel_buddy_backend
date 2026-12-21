@@ -11,6 +11,7 @@ import {
   type AdminMetricsDependencies,
   type MetricWindowDays,
 } from './admin-metrics.types.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 const countSchema = { type: 'integer', minimum: 0 } as const;
 function countsSchema(statuses: readonly string[], withBacklog = false) {
@@ -50,7 +51,7 @@ export async function registerAdminMetricsRoutes(
     {
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
       schema: {
-        tags: ['Admin metrics'],
+        tags: [adminApiTags.metrics],
         summary: 'Read aggregate operational counts as an active administrator',
         description:
           'Current retained-record totals and status breakdowns, plus creations in a rolling 7/30/90-day UTC window. Not DAU, historical status transitions or conversion analytics. Deleted accounts are excluded; retained trips/requests/reports include non-public records. No personal data or user-level filters.',

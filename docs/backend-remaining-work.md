@@ -6,6 +6,11 @@ Frontend/UI implementation belongs to the Flutter developer.
 
 ## Already implemented
 
+- Admin API index: [docs/admin-api.md](admin-api.md) lists all 28 admin
+  endpoints with who may call them, their own rate limits and source files,
+  plus how accounts become staff and the shared errors. `/docs` groups them
+  under seven "Admin: ..." headings at the end. The code stays grouped by
+  feature; a test keeps the index, the tags and the API in sync.
 - Community cover images (fifth admin panel step): administrators upload or
   replace a hub's cover (`PUT /admin/communities/:communityId/cover-image`,
   multipart with `expectedVersion`, `reason` and `image`) and remove it

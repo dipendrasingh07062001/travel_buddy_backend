@@ -27,7 +27,9 @@ Copy-Item .env.example .env
 
 The API runs at `http://localhost:3000` by default.
 
-- API documentation: `http://localhost:3000/docs`
+- API documentation: `http://localhost:3000/docs` (admin endpoints are under
+  the "Admin: ..." headings at the end)
+- Admin API index, for the admin web app: [docs/admin-api.md](docs/admin-api.md)
 - Health endpoint: `GET http://localhost:3000/api/v1/health`
 - Readiness endpoint: `GET http://localhost:3000/api/v1/readiness`
 - Browse public trips: `GET http://localhost:3000/api/v1/trips`

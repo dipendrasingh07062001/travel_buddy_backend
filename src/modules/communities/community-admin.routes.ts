@@ -41,6 +41,7 @@ import {
   type CommunityMetadataBody,
   type CreateCommunityBody,
 } from './community-admin.service.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 export interface CommunityAdminRouteOptions {
   // Test-only seams for forcing failures around the cover image writes.
@@ -200,7 +201,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/communities',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'List active and archived destination communities',
         security: [{ bearerAuth: [] }],
         querystring: {
@@ -253,7 +254,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/communities/:communityId',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'Inspect one destination community',
         security: [{ bearerAuth: [] }],
         params: communityParams,
@@ -274,7 +275,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/communities',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'Create an active destination community',
         security: [{ bearerAuth: [] }],
         body: {
@@ -304,7 +305,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/communities/:communityId',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'Update destination metadata (slug remains stable)',
         security: [{ bearerAuth: [] }],
         params: communityParams,
@@ -341,7 +342,7 @@ export async function registerCommunityAdminRoutes(
       `/admin/communities/:communityId/${path}`,
       {
         schema: {
-          tags: ['Community administration'],
+          tags: [adminApiTags.communities],
           summary: `${path === 'archive' ? 'Archive an empty' : 'Reactivate an archived'} destination community`,
           security: [{ bearerAuth: [] }],
           params: communityParams,
@@ -375,7 +376,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/communities/:communityId/merge',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary:
           'Merge a duplicate destination into an active canonical community',
         security: [{ bearerAuth: [] }],
@@ -420,7 +421,7 @@ export async function registerCommunityAdminRoutes(
     {
       config: { rateLimit: { max: 20, timeWindow: '1 hour' } },
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'Upload or replace a destination cover image',
         description:
           'Send multipart/form-data with the text fields "expectedVersion" and "reason" (in either order), then one file in the "image" field: JPEG, PNG, or WebP, up to 10 MB. The image is cropped to 1600x900, converted to WebP, and stripped of metadata. Upload only images you may publish without a credit line.',
@@ -491,7 +492,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/communities/:communityId/cover-image',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'Remove a destination cover image (any status)',
         security: [{ bearerAuth: [] }],
         params: communityParams,
@@ -539,7 +540,7 @@ export async function registerCommunityAdminRoutes(
     '/admin/community-actions',
     {
       schema: {
-        tags: ['Community administration'],
+        tags: [adminApiTags.communities],
         summary: 'Read the destination administration audit trail',
         security: [{ bearerAuth: [] }],
         querystring: {
