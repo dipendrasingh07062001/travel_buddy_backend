@@ -334,6 +334,109 @@ export async function mergeAdminCommunities(
   );
 }
 
+export interface CoverImageHooks {
+  // Test-only: runs inside the transaction after both writes.
+  beforeCoverCommit?: () => Promise<void>;
+}
+
+async function lockCommunity(
+  transaction: Prisma.TransactionClient,
+  id: string,
+) {
+  await transaction.$queryRaw`
+    SELECT id FROM communities WHERE id = ${id}::uuid FOR UPDATE
+  `;
+  return requireCommunity(
+    await transaction.community.findUnique({
+      where: { id },
+      include: adminCommunityInclude,
+    }),
+  );
+}
+
+// The lock orders an upload with archive, reactivate and merge, which take the
+// same row lock, so a stale version always loses.
+export async function setCommunityCoverImage(
+  actorId: string,
+  id: string,
+  expectedVersion: number,
+  key: string,
+  reason: string,
+  hooks: CoverImageHooks = {},
+) {
+  return database.$transaction(async (transaction) => {
+    const before = await lockCommunity(transaction, id);
+    if (before.status !== 'ACTIVE' || before.version !== expectedVersion)
+      throw stateConflict();
+    const community = await transaction.community.update({
+      where: { id },
+      data: { coverImageStorageKey: key, version: { increment: 1 } },
+      include: adminCommunityInclude,
+    });
+    // The details never hold the key or URL; the community row has them.
+    await transaction.communityAdminAction.create({
+      data: {
+        actorId,
+        communityId: id,
+        action: 'COVER_IMAGE_SET',
+        reason,
+        details: { replaced: before.coverImageStorageKey !== null },
+      },
+    });
+    await hooks.beforeCoverCommit?.();
+    return { community, previousKey: before.coverImageStorageKey };
+  });
+}
+
+// Works in any status so an archived community's public object can still be
+// taken down. Whether the object was deleted is only known after the commit,
+// so the action starts as unknown (null) and is finalized separately.
+export async function removeCommunityCoverImage(
+  actorId: string,
+  id: string,
+  expectedVersion: number,
+  reason: string,
+) {
+  return database.$transaction(async (transaction) => {
+    const before = await lockCommunity(transaction, id);
+    if (before.version !== expectedVersion) throw stateConflict();
+    const previousKey = before.coverImageStorageKey;
+    if (previousKey === null) {
+      throw new AppError(
+        409,
+        'COMMUNITY_COVER_MISSING',
+        'This community has no cover image.',
+      );
+    }
+    const community = await transaction.community.update({
+      where: { id },
+      data: { coverImageStorageKey: null, version: { increment: 1 } },
+      include: adminCommunityInclude,
+    });
+    const action = await transaction.communityAdminAction.create({
+      data: {
+        actorId,
+        communityId: id,
+        action: 'COVER_IMAGE_REMOVED',
+        reason,
+        details: { objectDeleted: null },
+      },
+      select: { id: true },
+    });
+    return { community, previousKey, actionId: action.id };
+  });
+}
+
+export async function recordCoverObjectDeletion(
+  actionId: string,
+  deleted: boolean,
+): Promise<void> {
+  await database.communityAdminAction.update({
+    where: { id: actionId },
+    data: { details: { objectDeleted: deleted } },
+  });
+}
+
 export async function listCommunityAdminActions(
   communityId: string | undefined,
   page: number,

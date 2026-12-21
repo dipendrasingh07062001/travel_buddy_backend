@@ -28,7 +28,10 @@ import { registerExpenseRoutes } from './modules/expenses/expense.routes.js';
 import { registerFinancialRoutes } from './modules/expenses/financial.routes.js';
 import { registerReceiptRoutes } from './modules/expenses/receipt.routes.js';
 import { registerCommunityRoutes } from './modules/communities/community.routes.js';
-import { registerCommunityAdminRoutes } from './modules/communities/community-admin.routes.js';
+import {
+  registerCommunityAdminRoutes,
+  type CommunityAdminRouteOptions,
+} from './modules/communities/community-admin.routes.js';
 import type { CommunityRouteDependencies } from './modules/communities/community.types.js';
 import { registerCommunityContentRoutes } from './modules/communities/community-content.routes.js';
 import type { CommunityContentRouteDependencies } from './modules/communities/community-content.types.js';
@@ -100,6 +103,7 @@ export interface BuildAppOptions {
   safety?: Partial<SafetyRouteDependencies>;
   messaging?: Partial<MessagingRouteDependencies>;
   communities?: Partial<CommunityRouteDependencies>;
+  communityAdmin?: CommunityAdminRouteOptions;
   communityContent?: Partial<CommunityContentRouteDependencies>;
   tripRoom?: Partial<TripRoomRouteDependencies>;
   tripMemberships?: Partial<TripMembershipRouteDependencies>;
@@ -203,7 +207,12 @@ export function buildApp(options: BuildAppOptions = {}) {
         options.tripMemberships,
       );
       await registerCommunityRoutes(api, authDependencies, options.communities);
-      await registerCommunityAdminRoutes(api, authDependencies);
+      await registerCommunityAdminRoutes(
+        api,
+        authDependencies,
+        storage,
+        options.communityAdmin,
+      );
       await registerCommunityContentRoutes(
         api,
         authDependencies,

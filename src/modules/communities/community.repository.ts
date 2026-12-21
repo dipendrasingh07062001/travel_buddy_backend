@@ -14,6 +14,7 @@ const communitySelect = {
   region: true,
   countryCode: true,
   description: true,
+  coverImageStorageKey: true,
 } satisfies Prisma.CommunitySelect;
 
 type BaseCommunityRecord = Prisma.CommunityGetPayload<{

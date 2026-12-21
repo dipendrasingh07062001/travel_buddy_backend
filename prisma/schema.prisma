@@ -70,6 +70,8 @@ enum CommunityAdminActionType {
   ARCHIVED
   REACTIVATED
   MERGED
+  COVER_IMAGE_SET
+  COVER_IMAGE_REMOVED
 }
 
 enum CommunityPostType {
@@ -391,25 +393,26 @@ model AuthAccount {
 }
 
 model Community {
-  id                 String                  @id @default(uuid()) @db.Uuid
-  slug               String                  @unique @db.VarChar(120)
-  name               String                  @db.VarChar(120)
-  region             String?                 @db.VarChar(120)
-  countryCode        String                  @default("IN") @map("country_code") @db.Char(2)
-  description        String?
-  status             CommunityStatus         @default(ACTIVE)
-  version            Int                     @default(1)
-  mergedIntoId       String?                 @map("merged_into_id") @db.Uuid
-  mergedInto         Community?              @relation("CommunityMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
-  mergedFrom         Community[]             @relation("CommunityMerge")
-  trips              Trip[]
-  followers          CommunityFollow[]
-  posts              CommunityPost[]
-  adminActions       CommunityAdminAction[]  @relation("CommunityAdminSource")
-  tripAlerts         TripAlertSubscription[]
-  targetAdminActions CommunityAdminAction[]  @relation("CommunityAdminTarget")
-  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                   String                  @id @default(uuid()) @db.Uuid
+  slug                 String                  @unique @db.VarChar(120)
+  name                 String                  @db.VarChar(120)
+  region               String?                 @db.VarChar(120)
+  countryCode          String                  @default("IN") @map("country_code") @db.Char(2)
+  description          String?
+  status               CommunityStatus         @default(ACTIVE)
+  version              Int                     @default(1)
+  mergedIntoId         String?                 @map("merged_into_id") @db.Uuid
+  coverImageStorageKey String?                 @map("cover_image_storage_key") @db.VarChar(500)
+  mergedInto           Community?              @relation("CommunityMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedFrom           Community[]             @relation("CommunityMerge")
+  trips                Trip[]
+  followers            CommunityFollow[]
+  posts                CommunityPost[]
+  adminActions         CommunityAdminAction[]  @relation("CommunityAdminSource")
+  tripAlerts           TripAlertSubscription[]
+  targetAdminActions   CommunityAdminAction[]  @relation("CommunityAdminTarget")
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([status, name])
   @@index([mergedIntoId])

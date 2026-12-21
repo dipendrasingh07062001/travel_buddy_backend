@@ -8,6 +8,7 @@ export interface CommunitySummaryRecord {
   region: string | null;
   countryCode: string;
   description: string | null;
+  coverImageStorageKey: string | null;
   followerCount: number;
   upcomingTripCount: number;
   postCount: number;
