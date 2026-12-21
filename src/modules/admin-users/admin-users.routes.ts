@@ -28,6 +28,7 @@ import {
   type AdminUserRepository,
   type AdminUserSummary,
 } from './admin-users.types.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 interface SearchQuery {
   query?: string;
@@ -268,7 +269,7 @@ async function registerScopedRoutes(
     {
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.accounts],
         summary: 'Search accounts by ID or display name (staff only)',
         description:
           'A UUID matches the account ID; other text matches part of the display name, case-insensitively. Deleted accounts are left out unless status=DELETED. Use POST /admin/users/lookup for email or phone. Never returns contact details or moderation reasons.',
@@ -333,7 +334,7 @@ async function registerScopedRoutes(
     {
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.accounts],
         summary: "One account's moderation detail (staff only)",
         description:
           "Account state, verified-contact flags (never the values), active restrictions, counts of reports about the account, filed by it and claimed by it, and content counts. Reports on the account's trips, posts, comments, messages or connection requests are not counted; open a report to see whose content it is. openDataRequests is null for moderators. Views are not audited.",
@@ -369,7 +370,7 @@ async function registerScopedRoutes(
     {
       config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.accounts],
         summary:
           'Find the account that owns a stored email or phone (staff only)',
         description:

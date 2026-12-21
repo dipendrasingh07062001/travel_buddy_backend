@@ -138,6 +138,10 @@ treat it as known flakiness.
   and `npx prisma generate`. Running the diff again must print an empty
   migration.
 - **Errors:** `AppError(status, 'CODE', message)`; clients rely on the codes.
+- **Admin API index:** `docs/admin-api.md` lists every `/api/v1/admin/...`
+  endpoint. Give a new admin route an `adminApiTags` tag
+  (`src/docs/api-tags.ts`) and a row in the index; `test/api-docs.test.ts`
+  fails until both match.
 - **Routes:** Fastify JSON schemas. Response schemas drop unknown fields, so add
   every new response field to the schema.
 - **Privacy:** public text goes through `requireSafePublicText` and

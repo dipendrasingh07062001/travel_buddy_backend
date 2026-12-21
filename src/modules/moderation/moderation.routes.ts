@@ -31,6 +31,7 @@ import {
   restrictedFeatures,
   type RestrictionInput,
 } from './restriction.repository.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 interface PageQuery {
   page?: number;
@@ -158,7 +159,7 @@ export async function registerModerationRoutes(
     '/admin/reports',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'List reports for authorized staff',
         security: [{ bearerAuth: [] }],
         querystring: {
@@ -190,7 +191,7 @@ export async function registerModerationRoutes(
     '/admin/reports/:reportId',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Inspect a report and its target',
         security: [{ bearerAuth: [] }],
         params: reportParams,
@@ -212,7 +213,7 @@ export async function registerModerationRoutes(
     '/admin/reports/:reportId/start-review',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Claim a submitted report for review',
         security: [{ bearerAuth: [] }],
         params: reportParams,
@@ -228,7 +229,7 @@ export async function registerModerationRoutes(
     '/admin/reports/:reportId/resolve',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Resolve a report with an audited decision',
         security: [{ bearerAuth: [] }],
         params: reportParams,
@@ -280,7 +281,7 @@ export async function registerModerationRoutes(
     '/admin/users/:userId/remove-profile-photo',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Remove an inappropriate profile photo with an audit reason',
         description:
           'Removes the photo without a report. A private copy is kept as evidence in the moderation audit trail, and the user is notified.',
@@ -328,7 +329,7 @@ export async function registerModerationRoutes(
     '/admin/users/:userId/suspend',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Suspend an active account with an audit reason',
         security: [{ bearerAuth: [] }],
         params: userParams,
@@ -352,7 +353,7 @@ export async function registerModerationRoutes(
     '/admin/users/:userId/restore',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Restore a suspended account (administrators only)',
         security: [{ bearerAuth: [] }],
         params: userParams,
@@ -376,7 +377,7 @@ export async function registerModerationRoutes(
     '/admin/moderation-actions',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.moderation],
         summary: 'Read the moderation audit trail (administrators only)',
         description:
           'targetType and targetId filter to one target and must be sent together.',

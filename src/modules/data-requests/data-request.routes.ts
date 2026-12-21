@@ -24,6 +24,7 @@ import {
   type AdminDataRequest,
   type DataRequestCompletionHooks,
 } from './data-request.repository.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 export interface DataRequestRouteOptions {
   completionHooks?: DataRequestCompletionHooks;
@@ -325,7 +326,7 @@ export async function registerDataRequestRoutes(
     '/admin/data-requests',
     {
       schema: {
-        tags: ['Account data'],
+        tags: [adminApiTags.dataRequests],
         summary:
           'List account data requests for founders with administrator access',
         security: [{ bearerAuth: [] }],
@@ -365,7 +366,7 @@ export async function registerDataRequestRoutes(
       {
         config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
         schema: {
-          tags: ['Account data'],
+          tags: [adminApiTags.dataRequests],
           summary: 'Mark an ACCESS request completed (administrators only)',
           description:
             'Use after the founders have answered the request outside the app. The note is kept in the moderation audit trail and is never shown to the user; do not put personal data or contact details in it. Deletion requests are completed automatically and give 409 DATA_REQUEST_AUTOMATIC. Repeating a completion changes nothing and returns changed: false.',

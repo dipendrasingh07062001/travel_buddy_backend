@@ -7,6 +7,7 @@ import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 
 import { env } from './config/env.js';
+import { apiTags } from './docs/api-tags.js';
 import { checkDatabase } from './database/client.js';
 import { registerAdminMetricsRoutes } from './modules/admin-metrics/admin-metrics.routes.js';
 import type { AdminMetricsDependencies } from './modules/admin-metrics/admin-metrics.types.js';
@@ -152,6 +153,7 @@ export function buildApp(options: BuildAppOptions = {}) {
         description: 'HTTP API for the Travel Buddy platform',
         version: '0.1.0',
       },
+      tags: apiTags,
       components: {
         securitySchemes: {
           bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },

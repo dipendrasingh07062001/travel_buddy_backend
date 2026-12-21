@@ -19,6 +19,7 @@ import {
   restrictedFeatures,
   type RestrictionInput,
 } from './restriction.repository.js';
+import { adminApiTags } from '../../docs/api-tags.js';
 
 interface UserParams {
   userId: string;
@@ -103,7 +104,7 @@ export async function registerRestrictionRoutes(
     '/admin/users/:userId/restrictions',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.restrictions],
         summary: 'Restrict one feature for an account, with an audit reason',
         description:
           'Blocks one feature for 1–90 days, or until lifted when durationDays is omitted. One active restriction per feature. The account is notified without the reason.',
@@ -146,7 +147,7 @@ export async function registerRestrictionRoutes(
     '/admin/users/:userId/restrictions',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.restrictions],
         summary: "List an account's current and past feature restrictions",
         security: [{ bearerAuth: [] }],
         params: userParams,
@@ -172,7 +173,7 @@ export async function registerRestrictionRoutes(
     '/admin/restrictions/:restrictionId/lift',
     {
       schema: {
-        tags: ['Moderation'],
+        tags: [adminApiTags.restrictions],
         summary: 'Lift an active feature restriction early',
         security: [{ bearerAuth: [] }],
         params: {
