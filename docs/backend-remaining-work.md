@@ -1,11 +1,17 @@
 # Backend remaining work
 
-Status recorded 2026-11-07. This is a working engineering checklist, not a
+Status recorded 2026-12-21. This is a working engineering checklist, not a
 claim that the backend is launch-ready or a percentage-complete estimate.
 Frontend/UI implementation belongs to the Flutter developer.
 
 ## Already implemented
 
+- Dependency security update (December 2026 advisories): CI's high-severity
+  audit gate passes again. In-range patches for `cross-spawn`,
+  `websocket-driver`, Vite, `fast-xml-parser`, `semver` and dev tooling; an
+  in-range Firestore update; and an `effect` 3.22.6 override for the Prisma
+  CLI. Two moderate `glob`/`minimatch` findings under Swagger UI are accepted
+  and documented in [dependency security](dependency-security.md).
 - Admin account detail (fourth admin panel step, in review): staff can open
   one account's moderation detail (`GET /admin/users/:userId`). It shows the
   account state and deletion dates, verified-contact flags (never the

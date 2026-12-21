@@ -1604,6 +1604,12 @@ queue, so Dependabot holds pg at major version 8 until Prisma changes this.
 - `package.json` overrides `mysql2` and `deepmerge-ts`, which the Prisma CLI
   pins to versions with published security advisories. The API never loads
   either one. Remove the overrides once a Prisma release ships fixed versions.
+- `package.json` also pins `effect` to 3.22.6. Prisma 7.10 pins 3.20.0, which
+  has a high-severity advisory; only the Prisma CLI loads it, to read
+  `prisma.config.ts`. Remove the override once a stable Prisma release
+  depends on `effect` 3.22.1 or later, and confirm `npm ls effect` and
+  `npm audit --audit-level=high` afterwards. See
+  [dependency security](docs/dependency-security.md).
 - TypeScript stays on 6.x until `typescript-eslint` supports TypeScript 7, and
   `@types/node` follows the Node.js 24 runtime. Dependabot ignores those major
   updates, together with Prisma 8.
