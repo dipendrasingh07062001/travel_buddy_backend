@@ -117,6 +117,21 @@ export function cleanMetadataPatch(
   return patch;
 }
 
+// A multipart field is text, so the version arrives as digits. Leading zeros
+// are allowed; at most ten significant digits keep Number() exact.
+export function parseExpectedVersion(raw: string): number {
+  const digits = /^\d+$/.test(raw) ? /^0*(\d{1,10})$/.exec(raw) : null;
+  const version = digits ? Number(digits[1]) : 0;
+  if (version < 1 || version > 2147483647) {
+    throw new AppError(
+      400,
+      'INVALID_COVER_UPLOAD',
+      'Send expectedVersion as a whole number from 1 to 2147483647.',
+    );
+  }
+  return version;
+}
+
 export function cleanAdminReason(raw: string): string {
   const reason = raw.trim();
   if (reason.length < 10 || reason.length > 1000) {

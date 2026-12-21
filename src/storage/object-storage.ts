@@ -157,15 +157,18 @@ export function publicObjectUrl(
 
 // Used after the database already points elsewhere: a failed delete leaves an
 // unreferenced object behind, which is logged rather than failing the request.
+// Resolves to whether the object was deleted.
 export async function deleteObjectQuietly(
   storage: ObjectStorage,
   bucket: StorageBucket,
   key: string,
   logger: { warn(object: object, message: string): void },
-): Promise<void> {
+): Promise<boolean> {
   try {
     await storage.deleteObject(bucket, key);
+    return true;
   } catch (error) {
     logger.warn({ err: error, bucket, key }, 'Could not delete stored object');
+    return false;
   }
 }

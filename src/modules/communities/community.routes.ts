@@ -94,6 +94,7 @@ const communitySchema = {
     'region',
     'countryCode',
     'description',
+    'coverImageUrl',
     'activity',
   ],
   properties: {
@@ -103,6 +104,7 @@ const communitySchema = {
     region: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     countryCode: { type: 'string' },
     description: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    coverImageUrl: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     activity: {
       type: 'object',
       required: ['followers', 'upcomingTrips', 'posts'],

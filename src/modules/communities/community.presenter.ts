@@ -1,4 +1,5 @@
 import { publicText } from '../../privacy/public-text.js';
+import { publicObjectUrl } from '../../storage/object-storage.js';
 import type {
   CommunityPostRecord,
   CommunitySummaryRecord,
@@ -28,6 +29,7 @@ export function presentCommunity(community: CommunitySummaryRecord) {
     region: publicText(community.region),
     countryCode: community.countryCode.trim(),
     description: publicText(community.description),
+    coverImageUrl: publicObjectUrl(community.coverImageStorageKey),
     activity: {
       followers: community.followerCount,
       upcomingTrips: community.upcomingTripCount,

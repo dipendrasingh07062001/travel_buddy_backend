@@ -517,6 +517,11 @@ community activity is public are returned. `GET /api/v1/community-posts` lists
 those posts across all active communities, newest first, with an optional
 `community` slug filter. See [home discovery rules](docs/home-discovery.md).
 
+Communities in the list, the detail and `GET /api/v1/me/followed-communities`
+include `coverImageUrl`: the public URL of a 1600x900 WebP cover chosen by an
+administrator, or `null` when there is none or `R2_PUBLIC_BASE_URL` is not set.
+The smaller destination object on trips and posts has no cover.
+
 Authenticated users follow communities with these idempotent operations:
 
 - `POST /api/v1/communities/:communityId/follow`
@@ -557,6 +562,10 @@ The backend provides these routes for an eventual admin interface:
 - `POST /api/v1/admin/communities/:communityId/merge` moves trips, posts, and
   follows to another active hub. Duplicate follows are consolidated, keeping
   the earliest follow date. The old slug resolves to the canonical destination.
+- `PUT /api/v1/admin/communities/:communityId/cover-image` uploads or
+  replaces an active hub's cover (20 an hour per administrator).
+- `DELETE /api/v1/admin/communities/:communityId/cover-image` removes the
+  cover of an active or archived hub, with a JSON body.
 - `GET /api/v1/admin/community-actions` reads the audit trail; optionally
   filter by `communityId`.
 
@@ -567,6 +576,35 @@ latest `expectedVersion` from the detail/list response. Merge also requires
 Merge is a transaction and cannot be undone through the API. Review both hub
 IDs and their content counts before submitting it. These routes are backend
 capabilities only; the Flutter developer can choose how to expose them later.
+
+**Cover images.** The upload is `multipart/form-data` with exactly three
+parts: the text fields `expectedVersion` and `reason` (10–1000 characters
+once trimmed; the raw field may be up to 4000 bytes), in either order, then
+one file in the `image` field. A missing, repeated, unknown or misplaced text
+field, an image sent before both fields, or a second file returns
+`400 INVALID_COVER_UPLOAD`; no file in the `image` field (none at all, or one
+under another name) returns `400 UPLOAD_MISSING`. The image must be JPEG, PNG or WebP, up to
+10 MB. It is cropped to 1600x900, converted to WebP, stripped of metadata such
+as GPS location, and stored in the public bucket under
+`community-covers/<communityId>/` with a one-year immutable cache. Uploading
+writes a `COVER_IMAGE_SET` audit action and removing writes
+`COVER_IMAGE_REMOVED`; neither records the storage key. Archiving and merging
+keep covers, and a merged hub's old slug shows the canonical hub's cover.
+
+- **Rights:** upload only images you may publish without a credit line (your
+  own photos, or images licensed for use without attribution). There is no
+  credit field. Metadata stripping does not hide what a picture shows: avoid
+  identifiable people without consent, private homes, number plates and
+  documents.
+- **Takedown:** `DELETE` hides the cover from every response at once. Copies
+  already cached by a CDN or browser can outlive it, so also purge that URL in
+  the CDN (Cloudflare cache purge).
+- **Orphaned objects:** if deleting an object fails, the cover is still
+  removed and a warning with the key is logged; the `COVER_IMAGE_REMOVED`
+  action has `details.objectDeleted` set to `false`, or `null` when the outcome
+  could not be recorded. A crash between storing and saving can also leave an
+  object. Find the key in the warning (or list the `community-covers/<id>/`
+  prefix) and delete the object in R2.
 
 ## Connection requests and membership
 

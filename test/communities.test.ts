@@ -40,6 +40,7 @@ const community: CommunitySummaryRecord = {
   region: 'Himachal Pradesh',
   countryCode: 'IN',
   description: 'Mountain trips and destination discussions.',
+  coverImageStorageKey: null,
   followerCount: 2,
   upcomingTripCount: 1,
   postCount: 1,
@@ -200,8 +201,10 @@ describe('community HTTP contract', () => {
     expect(response.json().data[0]).toMatchObject({
       id: communityId,
       slug: 'manali',
+      coverImageUrl: null,
       activity: { followers: 2, upcomingTrips: 1, posts: 1 },
     });
+    expect(response.json().data[0]).not.toHaveProperty('coverImageStorageKey');
     expect(response.json().pagination.totalItems).toBe(1);
     expect(capturedCommunityQuery?.sort).toBe('name');
   });

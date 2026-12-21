@@ -1,12 +1,20 @@
 # Backend remaining work
 
-Status recorded 2026-11-07. This is a working engineering checklist, not a
+Status recorded 2026-12-21. This is a working engineering checklist, not a
 claim that the backend is launch-ready or a percentage-complete estimate.
 Frontend/UI implementation belongs to the Flutter developer.
 
 ## Already implemented
 
-- Admin account detail (fourth admin panel step, in review): staff can open
+- Community cover images (fifth admin panel step): administrators upload or
+  replace a hub's cover (`PUT /admin/communities/:communityId/cover-image`,
+  multipart with `expectedVersion`, `reason` and `image`) and remove it
+  (`DELETE`, any status). Covers are 1600x900 WebP without metadata, stored
+  in the public bucket, and shown as `coverImageUrl` on public and admin
+  community responses (not on trip or post destination objects). Changes are
+  version-checked under a row lock and audited as `COVER_IMAGE_SET` and
+  `COVER_IMAGE_REMOVED`.
+- Admin account detail (fourth admin panel step, PR #67): staff can open
   one account's moderation detail (`GET /admin/users/:userId`). It shows the
   account state and deletion dates, verified-contact flags (never the
   values), active restrictions without reasons, counts of reports about the
@@ -160,9 +168,6 @@ DATA_REQUEST_AUTOMATIC`), cancelled ones give `409 DATA_REQUEST_NOT_OPEN`,
 - Account/policy notice coverage: decide which notices are mandatory versus
   optional and approved content/version rules. Existing policy acceptance and
   opt-in email preferences do not settle these decisions.
-- Community cover images: the Flutter design shows a photo on every community
-  card, but communities have no image field yet. Needs an admin upload flow
-  using the existing object storage; plan it as its own milestone.
 - Recheck PRD-to-API coverage at the end, including edge cases across features.
 
 ## Deferred external integrations and launch checks
