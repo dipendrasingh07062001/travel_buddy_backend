@@ -3,6 +3,16 @@
 Last reviewed 2026-12-21. Audit results are a dated snapshot, not a guarantee
 that dependencies have no vulnerabilities or that the backend is launch-ready.
 
+## 2026-12-24: mysql2 patch
+
+CI's high-severity audit gate would fail again after a new advisory for
+`mysql2` ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)).
+The package comes in through the Prisma CLI; this API uses PostgreSQL. The
+existing `mysql2` override already allows the patched release, so only the
+lockfile changes: `mysql2` 3.24.5 to 3.27.0, `sql-escaper` 1.5.2 to 1.10.5,
+and `named-placeholders` is no longer needed. The accepted moderate
+`glob`/`minimatch` findings are unchanged.
+
 ## 2026-12-21: December advisories, Prisma's `effect` pin
 
 CI's high-severity audit gate failed on `main` and on every pull request
