@@ -60,7 +60,7 @@ Status recorded 2026-11-07.
 | 32  | Live Firebase checks                                                    | Open                                                                                                   |
 | 33  | Push notification test on a real phone                                  | Open                                                                                                   |
 | 34  | R2 file storage setup and tests                                         | Open                                                                                                   |
-| 35  | CORS and proxy settings                                                 | Open                                                                                                   |
+| 35  | CORS and proxy settings                                                 | Partly done: CORS methods fixed; proxy settings open                                                   |
 | 36  | Monitoring, error alerts, incident contact                              | Open                                                                                                   |
 | 37  | Security and load tests, shared rate-limit store                        | Open                                                                                                   |
 | 38  | Give the Flutter developer the API URL and contract, then test together | Open                                                                                                   |

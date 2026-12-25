@@ -139,6 +139,9 @@ export function buildApp(options: BuildAppOptions = {}) {
       env.CORS_ORIGINS === '*'
         ? '*'
         : env.CORS_ORIGINS.split(',').map((origin) => origin.trim()),
+    // The plugin's default leaves out PUT, PATCH and DELETE, which makes
+    // browsers block every edit, upload and removal from the web apps.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
   app.register(rateLimit, {
     max: 100,

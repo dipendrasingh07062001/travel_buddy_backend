@@ -6,6 +6,10 @@ Frontend/UI implementation belongs to the Flutter developer.
 
 ## Already implemented
 
+- CORS methods (part of item 35): allowed web origins can now send `PUT`,
+  `PATCH` and `DELETE`, not only `GET`, `HEAD` and `POST`. Before this,
+  browsers blocked every edit, upload and removal from the web app and the
+  admin panel. Production proxy settings are still open.
 - Admin API index: [docs/admin-api.md](admin-api.md) lists all 28 admin
   endpoints with who may call them, their own rate limits and source files,
   plus how accounts become staff and the shared errors. `/docs` groups them

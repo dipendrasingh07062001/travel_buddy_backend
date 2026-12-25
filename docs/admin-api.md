@@ -167,13 +167,8 @@ Rules: [README: Administrator metrics](../README.md#administrator-metrics) and
   `http://localhost:3000/api/v1`).
 - Sign in with Firebase in the web app and send the ID token as a bearer
   token. Allow the web app's origin with `CORS_ORIGINS` on the backend.
-- **Known limitation (roadmap item 35, open):** the backend's CORS setup
-  currently allows only `GET`, `HEAD` and `POST` from other origins. A web app
-  served from a different origin can call the `GET` and `POST` admin routes,
-  but the browser blocks `PATCH` (edit a community), `PUT` (upload a cover)
-  and `DELETE` (remove a cover) until item 35 allows those methods. Serving
-  the admin app from the API's own origin, or through a same-origin proxy,
-  avoids it.
+- Origins listed in `CORS_ORIGINS` may use every method the API has: `GET`,
+  `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`.
 - The admin endpoints return JSON only. The service also serves the `/docs`
   page and a realtime event stream, which the admin panel does not need.
 - Use `/docs/json` to generate a typed client, or call the endpoints
