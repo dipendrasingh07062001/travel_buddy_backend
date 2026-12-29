@@ -67,17 +67,20 @@ const manali = {
   region: 'Himachal Pradesh',
   countryCode: 'IN',
 };
-// The fake holds one active community; any other id is unknown.
+const riders = {
+  ...manali,
+  id: '70000000-0000-4000-8000-000000000002',
+  slug: 'himalayan-bike-riders',
+  name: 'Himalayan Bike Riders',
+};
+// The fake holds two active communities; any other id is unknown.
 function communityFor(id: string | null) {
-  return id === communityId ? manali : null;
+  return [manali, riders].find((community) => community.id === id) ?? null;
 }
 
 const managementRepository: TripManagementRepository = {
   async isActiveCommunity(id) {
-    return id === communityId;
-  },
-  async findActiveCommunityIdByName(name) {
-    return name.toLowerCase() === 'manali' ? communityId : null;
+    return communityFor(id) !== null;
   },
   async create(input) {
     const now = new Date();
@@ -698,15 +701,55 @@ describe('trip destinations', () => {
     expect(response.json().data.description).toBeNull();
   });
 
-  it('links a typed name that matches an active community', async () => {
+  it('never links a typed name to a community of the same name', async () => {
     const response = await create({ destinationName: ' MANALI ' });
 
     expect(response.statusCode).toBe(201);
-    expect(response.json().data.destination).toMatchObject({
-      id: communityId,
-      slug: 'manali',
+    expect(response.json().data).toMatchObject({
+      destination: { id: null, name: 'MANALI' },
+      sharedCommunity: null,
     });
-    expect(trips.get(response.json().data.id)?.destinationName).toBeNull();
+  });
+
+  it('shares a trip with a community that is not its destination', async () => {
+    const response = await create({
+      destinationName: 'Leh',
+      sharedCommunityId: riders.id,
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().data).toMatchObject({
+      destination: { id: null, name: 'Leh' },
+      sharedCommunity: { id: riders.id, name: riders.name },
+    });
+  });
+
+  it('accepts a null shared community as not shared', async () => {
+    const response = await create({
+      destinationName: 'Leh',
+      sharedCommunityId: null,
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().data.sharedCommunity).toBeNull();
+  });
+
+  it('keeps the destination when only the sharing changes', async () => {
+    const id = (await create({ communityId })).json().data.id;
+    const moved = await edit(id, { sharedCommunityId: riders.id });
+    expect(moved.statusCode).toBe(200);
+    expect(trips.get(id)).toMatchObject({
+      communityId: riders.id,
+      destinationName: 'Manali',
+    });
+    await edit(id, { destinationName: 'Leh' });
+    expect(trips.get(id)).toMatchObject({
+      communityId: riders.id,
+      destinationName: 'Leh',
+    });
+    await edit(id, { sharedCommunityId: null });
+    expect(trips.get(id)).toMatchObject({
+      communityId: null,
+      destinationName: 'Leh',
+    });
   });
 
   it.each([
@@ -714,6 +757,8 @@ describe('trip destinations', () => {
     ['both fields', { communityId, destinationName: 'Kasol' }],
     ['an empty name', { destinationName: '' }],
     ['a name of spaces', { destinationName: '   ' }],
+    ['only a shared community', { sharedCommunityId: communityId }],
+    ['both community fields', { communityId, sharedCommunityId: communityId }],
   ])('rejects %s on create', async (_case, payload) => {
     const response = await create(payload);
     expect(response.statusCode).toBe(400);
@@ -759,11 +804,6 @@ describe('trip destinations', () => {
     const linked = await edit(id, { communityId });
     expect(linked.statusCode).toBe(200);
     expect(linked.json().data.destination.id).toBe(communityId);
-    expect(trips.get(id)?.destinationName).toBeNull();
-
-    await edit(id, { destinationName: 'Tosh' });
-    const relinked = await edit(id, { destinationName: 'manali' });
-    expect(relinked.json().data.destination.id).toBe(communityId);
     expect(trips.get(id)?.destinationName).toBeNull();
   });
 

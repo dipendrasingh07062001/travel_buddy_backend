@@ -20,6 +20,8 @@ import type {
 import { presentOwnedTrip, presentTrip } from './trip.presenter.js';
 import {
   destinationNameProperty,
+  sharedCommunityIdProperty,
+  sharedCommunitySchema,
   tripDestinationSchema,
 } from './trip-destination.js';
 import { prismaTripRepository } from './trip.repository.js';
@@ -50,6 +52,7 @@ export const publicTripSchema = {
     'id',
     'originCity',
     'destination',
+    'sharedCommunity',
     'startDate',
     'endDate',
     'dateMode',
@@ -68,6 +71,7 @@ export const publicTripSchema = {
     id: { type: 'string', format: 'uuid' },
     originCity: { type: 'string' },
     destination: tripDestinationSchema,
+    sharedCommunity: sharedCommunitySchema,
     startDate: { type: 'string', format: 'date' },
     endDate: { type: 'string', format: 'date' },
     dateMode: {
@@ -166,9 +170,10 @@ const tripWriteProperties = {
     type: 'string',
     format: 'uuid',
     description:
-      'An active destination community. Send exactly one of communityId or destinationName.',
+      'Older form: makes one active community both the destination and the community the trip is shared with. Prefer destinationName with sharedCommunityId.',
   },
   destinationName: destinationNameProperty,
+  sharedCommunityId: sharedCommunityIdProperty,
   originCity: { type: 'string', minLength: 1, maxLength: 120 },
   startDate: { type: 'string', format: 'date' },
   endDate: { type: 'string', format: 'date' },

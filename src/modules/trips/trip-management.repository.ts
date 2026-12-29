@@ -21,20 +21,16 @@ export const prismaTripManagementRepository: TripManagementRepository = {
     );
   },
 
-  async findActiveCommunityIdByName(name) {
-    // Plain equality, not Prisma's insensitive mode: that can compile to ILIKE,
-    // where % or _ in a typed name would match other communities.
-    const rows = await database.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM communities
-      WHERE status = 'ACTIVE' AND lower(name) = lower(${name})
-      LIMIT 2
-    `;
-    // Duplicate names link none until an admin merges them.
-    return rows.length === 1 ? rows[0]!.id : null;
-  },
-
   create(input) {
     return database.$transaction(async (transaction) => {
+      // Sharing puts the trip in the community's feed, like a post.
+      if (input.communityId !== null && input.destinationName !== null) {
+        await requireFeatureAllowed(
+          transaction,
+          input.ownerId,
+          'COMMUNITY_POSTING',
+        );
+      }
       if (
         input.communityId !== null &&
         !(await lockActiveCommunity(transaction, input.communityId))
@@ -91,6 +87,14 @@ export const prismaTripManagementRepository: TripManagementRepository = {
       if (data.status === 'PUBLISHED') {
         await requireFeatureAllowed(transaction, ownerId, 'TRIP_PUBLISHING');
       }
+      // Newly shared with a community. A null name is the older request that
+      // makes the community the destination.
+      if (
+        typeof data.communityId === 'string' &&
+        data.destinationName !== null
+      ) {
+        await requireFeatureAllowed(transaction, ownerId, 'COMMUNITY_POSTING');
+      }
       if (
         typeof data.communityId === 'string' &&
         !(await lockActiveCommunity(transaction, data.communityId))
@@ -138,7 +142,7 @@ export const prismaTripManagementRepository: TripManagementRepository = {
         data.status !== undefined ? 'STATUS_CHANGED' : 'OWNER_UPDATED',
         ownerId,
       );
-      // Saved alerts follow a community, so a trip with a typed destination
+      // Saved alerts follow a community, so a trip that is not shared with one
       // has no subscribers to alert.
       if (
         data.status === 'PUBLISHED' &&

@@ -53,9 +53,10 @@ readiness endpoint also checks whether PostgreSQL is reachable.
 `GET /api/v1/trips` supports these optional query parameters:
 
 - `origin`: case-insensitive partial city match
-- `destination`: exact community slug, such as `manali`. Trips with a typed
-  destination (see [Trip management](#trip-management)) have no slug, so they
-  never match; searching typed names is not supported yet.
+- `destination`: a community slug, such as `manali`. It matches trips going
+  there: those whose destination is that community and those whose typed name
+  equals its name, ignoring case. A trip only shared with that community does
+  not match. Searching other typed names is not supported yet.
 - `departureFrom` and `departureTo`: `YYYY-MM-DD` date window
 - `minBudget` and `maxBudget`: inclusive overlap with the trip's per-person
   budget range
@@ -72,9 +73,9 @@ readiness endpoint also checks whether PostgreSQL is reachable.
 - `sort`: `newest` (default), `departure_asc`, or `date_overlap`
 - `page` and `pageSize`: page-based pagination; page size is capped at 100
 
-Only `PUBLISHED` and `FULL` trips are public, and a trip linked to a community
-only while that community is active. Trips with a typed destination are listed
-in `GET /api/v1/trips` but never on a community's trip list. Draft,
+Only `PUBLISHED` and `FULL` trips are public, and a trip whose destination is a
+community only while that community is active. A community's trip list holds the
+trips shared with it. Draft,
 paused, cancelled, and completed trips return `404` from the details endpoint so
 their existence is not disclosed. Search and community trip lists also hide
 trips whose end date has passed (UTC), and those trips no longer accept
@@ -310,28 +311,35 @@ draft, published, or paused trip with `PATCH /api/v1/trips/:tripId`.
 
 ### Destination
 
-A trip names its destination in one of two ways (PRD §7.1). Send exactly one:
+Where a trip goes and which community it is shared with are independent. A
+community is a group of people, not a place (owner's decision, 2026-12-29).
 
-- `communityId`: an active destination community. An unknown or archived one
-  returns `400 INVALID_COMMUNITY`.
 - `destinationName`: any place, up to 120 characters (the limit applies before
   trimming). It is stored trimmed and goes through the public-text privacy
-  check. Users cannot create communities; a typed name is only a field on the
-  trip.
+  check. It never links a community, even one with the same name.
+- `sharedCommunityId` (optional): one active community, whatever the
+  destination. The trip then appears in that community's trip list and feed.
+  Omitted on create, or `null`, the trip is not shared; it is still public in
+  search once published. An unknown or archived community returns
+  `400 INVALID_COMMUNITY`.
 
-If a typed name equals the name of exactly one active community, ignoring case
-and outer spaces, the trip is linked to that community instead, as if its
-`communityId` had been sent. Nothing else is compared: not the slug, region or
-inner spaces, so "Manali, HP" stays a typed name. Two active communities with
-the same name link neither.
+On `PATCH`, an omitted field is unchanged, and `"sharedCommunityId": null` stops
+sharing. Changing one never changes the other. Following the community is not
+required, but an account restricted from `COMMUNITY_POSTING` cannot share.
 
-Sending neither on create, both, or a blank name returns
-`400 INVALID_DESTINATION`. On `PATCH`, either field switches the destination
-(clearing the other); sending neither keeps it. A destination change is a plan
-change: active members get the usual `TRIP_UPDATED` notice and trip history
+Older clients may send `communityId` alone: it makes one community both the
+destination and the shared community. Trips created that way keep it as their
+destination until either field changes: a new `destinationName` ends the
+sharing unless `sharedCommunityId` is sent with it, and new sharing keeps the
+old community's name as the destination.
+
+No destination on create, a blank name, or `communityId` together with either
+other field returns `400 INVALID_DESTINATION`. Both kinds of change are plan
+changes: active members get the usual `TRIP_UPDATED` notice and trip history
 records the old and new values.
 
-Every trip response keeps the same `destination` object. A typed destination
+Every full trip response has a `destination` object and `sharedCommunity`
+(`id`, `slug`, `name`, `region`, `countryCode`, or `null`). A typed destination
 has `null` community fields:
 
 ```json
@@ -344,8 +352,8 @@ has `null` community fields:
 }
 ```
 
-Publishing a trip with a typed destination sends no saved-search alerts,
-because alerts follow a community. A minimal create request:
+Publishing a trip that is not shared sends no saved-search alerts, because
+alerts follow a community. A minimal create request:
 
 ```json
 {
@@ -513,6 +521,7 @@ Guests can browse active destination hubs and their public activity:
 - `GET /api/v1/communities/:slug`
 - `GET /api/v1/communities/:slug/trips`
 - `GET /api/v1/communities/:slug/posts`
+- `GET /api/v1/communities/:slug/feed`
 - `GET /api/v1/community-posts`
 
 The list supports case-insensitive `search`, `sort` (`name` by default, or
@@ -522,6 +531,12 @@ public-trip filters. Community posts can be filtered by `DISCUSSION`,
 community activity is public are returned. `GET /api/v1/community-posts` lists
 those posts across all active communities, newest first, with an optional
 `community` slug filter. See [home discovery rules](docs/home-discovery.md).
+
+`GET /api/v1/communities/:slug/feed` mixes the community's shared upcoming trips
+and its posts, newest published first. Each item has `type` (`TRIP` or `POST`),
+`publishedAt`, `trip` and `post`; the unused one is `null`. A signed-in viewer
+does not see trips or posts of people they blocked or who blocked them. `page`
+is at most 100.
 
 Communities in the list, the detail and `GET /api/v1/me/followed-communities`
 include `coverImageUrl`: the public URL of a 1600x900 WebP cover chosen by an
@@ -1304,12 +1319,12 @@ email category until a mandatory-notice policy is approved.
 For problems that do not justify suspension, staff can restrict one feature of
 an account (PRD §6.4):
 
-| `feature`             | Blocks                                 | Still allowed                                 |
-| --------------------- | -------------------------------------- | --------------------------------------------- |
-| `CONNECTION_REQUESTS` | sending connection requests            | answering received requests                   |
-| `COMMUNITY_POSTING`   | creating or editing posts and comments | reading, deleting own content                 |
-| `TRIP_PUBLISHING`     | publishing or republishing trips       | drafts, edits, cancelling, completing         |
-| `MESSAGING`           | sending or editing trip-room messages  | reading, deleting own messages, leaving trips |
+| `feature`             | Blocks                                                                  | Still allowed                                 |
+| --------------------- | ----------------------------------------------------------------------- | --------------------------------------------- |
+| `CONNECTION_REQUESTS` | sending connection requests                                             | answering received requests                   |
+| `COMMUNITY_POSTING`   | creating or editing posts and comments, sharing a trip with a community | reading, deleting own content                 |
+| `TRIP_PUBLISHING`     | publishing or republishing trips                                        | drafts, edits, cancelling, completing         |
+| `MESSAGING`           | sending or editing trip-room messages                                   | reading, deleting own messages, leaving trips |
 
 - `POST /api/v1/admin/users/:userId/restrictions` with `feature`, an optional
   `durationDays` (1–90; omit for "until lifted") and a `reason`. Only one active

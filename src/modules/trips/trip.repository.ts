@@ -53,14 +53,25 @@ export const prismaTripRepository: TripRepository = {
       Prisma.sql`t."status" IN ('PUBLISHED', 'FULL')`,
       Prisma.sql`t."moderation_removed_at" IS NULL`,
       Prisma.sql`u."status" = 'ACTIVE' AND u."deleted_at" IS NULL`,
-      // A typed destination has no community; a linked one must be active.
-      Prisma.sql`(t."community_id" IS NULL OR c."status" = 'ACTIVE')`,
+      // Only a trip whose destination is its community needs that active.
+      Prisma.sql`(t."destination_name" IS NOT NULL OR c."status" = 'ACTIVE')`,
       Prisma.sql`t."end_date" >= ${from}::date`,
     ];
     if (query.origin)
       filters.push(Prisma.sql`t."origin_city" ILIKE ${`%${query.origin}%`}`);
     if (query.destination)
-      filters.push(Prisma.sql`c."slug" = ${query.destination}`);
+      // Where the trip goes, not where it is shared: a typed name matches the
+      // community of the same name.
+      filters.push(Prisma.sql`(
+        (t."destination_name" IS NULL AND c."slug" = ${query.destination})
+        OR EXISTS (
+          SELECT 1 FROM ${identifier('communities')} d
+          WHERE d."slug" = ${query.destination} AND d."status" = 'ACTIVE'
+            AND lower(d."name") = lower(t."destination_name")
+        )
+      )`);
+    if (query.community)
+      filters.push(Prisma.sql`c."slug" = ${query.community}`);
     if (query.departureTo)
       filters.push(Prisma.sql`t."start_date" <= ${query.departureTo}::date`);
     if (query.minBudget !== undefined)
@@ -138,7 +149,10 @@ export const prismaTripRepository: TripRepository = {
         status: { in: [...publicTripStatuses] },
         moderationRemovedAt: null,
         owner: { status: 'ACTIVE', deletedAt: null },
-        OR: [{ communityId: null }, { community: { status: 'ACTIVE' } }],
+        OR: [
+          { destinationName: { not: null } },
+          { community: { status: 'ACTIVE' } },
+        ],
       },
       include: publicTripInclude,
     });

@@ -16,8 +16,8 @@ export const communityDestinationSchema = {
   },
 } as const;
 
-// A trip's destination: a linked community, or a typed name whose community
-// fields are null.
+// A trip's destination: a typed name whose community fields are null, or, on
+// trips without one, the linked community.
 export const tripDestinationSchema = {
   type: 'object',
   required: ['id', 'slug', 'name', 'region', 'countryCode'],
@@ -36,7 +36,19 @@ export const destinationNameProperty = {
   type: 'string',
   maxLength: 120,
   description:
-    'A typed destination when no community is selected. Send exactly one of communityId or destinationName. A name equal to one active community (ignoring case) links that community.',
+    'Where the trip goes: any place. It never links a community; use sharedCommunityId for that.',
+} as const;
+
+export const sharedCommunityIdProperty = {
+  anyOf: [{ type: 'string', format: 'uuid' }, { type: 'null' }],
+  description:
+    'The community to share the trip with: any active one, whatever the destination. Omitted on create or null: not shared; the trip is still public in search. null on update stops sharing.',
+} as const;
+
+export const sharedCommunitySchema = {
+  anyOf: [communityDestinationSchema, { type: 'null' }],
+  description:
+    'The community the owner shared the trip with, or null. Unrelated to the destination.',
 } as const;
 
 interface DestinationCommunity {
@@ -57,7 +69,7 @@ export function presentTripDestination(
   trip: TripDestinationSource,
   { original = false }: { original?: boolean } = {},
 ) {
-  if (trip.community) {
+  if (trip.destinationName === null && trip.community) {
     return original
       ? {
           ...trip.community,
@@ -65,7 +77,8 @@ export function presentTripDestination(
         }
       : presentPublicDestination(trip.community);
   }
-  // The CHECK constraint guarantees a name when no community is linked.
+  // The CHECK constraint guarantees a name when no community is linked. With
+  // both, the community is only where the trip is shared.
   const name = trip.destinationName ?? '';
   return {
     id: null,

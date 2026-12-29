@@ -43,7 +43,10 @@ export const prismaProfileActivityRepository: ProfileActivityRepository = {
         // permission to disclose private joined-trip participation.
         ownerId: userId,
         moderationRemovedAt: null,
-        OR: [{ communityId: null }, { community: { status: 'ACTIVE' } }],
+        OR: [
+          { destinationName: { not: null } },
+          { community: { status: 'ACTIVE' } },
+        ],
         publishedAt: { not: null },
         ...(past
           ? {

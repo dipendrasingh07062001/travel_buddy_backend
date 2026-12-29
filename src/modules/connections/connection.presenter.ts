@@ -16,10 +16,11 @@ function tripReference(
 ) {
   return {
     id: trip.id,
-    destination: trip.community ?? {
-      slug: null,
-      name: publicText(trip.destinationName ?? ''),
-    },
+    // A community next to a typed name is only where the trip is shared.
+    destination:
+      trip.destinationName === null && trip.community
+        ? trip.community
+        : { slug: null, name: publicText(trip.destinationName ?? '') },
     startDate: dateOnly(trip.startDate),
     endDate: dateOnly(trip.endDate),
     dateMode: trip.dateMode,

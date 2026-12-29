@@ -33,6 +33,8 @@ export function utcStartOfToday(now = new Date()): Date {
 export interface ListTripsQuery {
   origin?: string;
   destination?: string;
+  // Set only by a community's trip list, never from a query string.
+  community?: string;
   departureFrom?: string;
   departureTo?: string;
   minBudget?: number;

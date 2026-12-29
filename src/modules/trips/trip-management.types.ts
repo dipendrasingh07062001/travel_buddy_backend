@@ -39,8 +39,6 @@ export interface PaginatedOwnedTrips {
 
 export interface TripManagementRepository {
   isActiveCommunity(communityId: string): Promise<boolean>;
-  /** The id of the only active community with this name, ignoring case. */
-  findActiveCommunityIdByName(name: string): Promise<string | null>;
   create(input: CreateTripInput): Promise<PublicTripRecord>;
   listOwned(
     ownerId: string,

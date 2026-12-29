@@ -139,6 +139,20 @@ const communityRepository: CommunityRepository = {
     const posts = !query.type || query.type === post.type ? [post] : [];
     return { posts, totalItems: posts.length };
   },
+  async listFeed(id) {
+    capturedPostCommunityId = id;
+    return {
+      items: [
+        {
+          type: 'TRIP',
+          publishedAt: publicTrip.publishedAt!,
+          trip: publicTrip,
+        },
+        { type: 'POST', publishedAt: post.publishedAt, post },
+      ],
+      totalItems: 2,
+    };
+  },
   async follow(id, idOfCommunity) {
     if (idOfCommunity !== communityId) return null;
     const key = `${idOfCommunity}:${id}`;
@@ -248,12 +262,30 @@ describe('community HTTP contract', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().data[0].destination.slug).toBe('manali');
+    expect(capturedTripQuery).not.toHaveProperty('destination');
     expect(capturedTripQuery).toMatchObject({
-      destination: 'manali',
+      community: 'manali',
       origin: 'Delhi',
       transport: 'BUS',
       sort: 'departure_asc',
     });
+  });
+
+  it('lists shared trips and posts together in the community feed', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/communities/manali/feed',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(capturedPostCommunityId).toBe(communityId);
+    expect(response.json().data).toMatchObject([
+      {
+        type: 'TRIP',
+        trip: { id: publicTrip.id, sharedCommunity: { slug: 'manali' } },
+        post: null,
+      },
+      { type: 'POST', trip: null, post: { id: post.id } },
+    ]);
   });
 
   it('validates community trip ranges before querying the database', async () => {
@@ -271,7 +303,7 @@ describe('community HTTP contract', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(capturedTripQuery).toMatchObject({
-      destination: 'manali',
+      community: 'manali',
       minDuration: 2,
       maxDuration: 7,
       availableOnly: true,

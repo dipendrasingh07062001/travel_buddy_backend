@@ -3,6 +3,7 @@ import type { TripRepository } from '../trips/trip.types.js';
 import type {
   CommunityRepository,
   ListCommunitiesQuery,
+  ListCommunityFeedQuery,
   ListCommunityPostsQuery,
   ListRecentCommunityPostsQuery,
 } from './community.types.js';
@@ -57,7 +58,16 @@ export async function listCommunityTrips(
   tripRepository: TripRepository,
 ) {
   const community = await requireActiveCommunity(slug, repository);
-  return tripRepository.listPublic({ ...query, destination: community.slug });
+  return tripRepository.listPublic({ ...query, community: community.slug });
+}
+
+export async function listCommunityFeed(
+  slug: string,
+  query: ListCommunityFeedQuery,
+  repository: CommunityRepository,
+) {
+  const community = await requireActiveCommunity(slug, repository);
+  return repository.listFeed(community.id, query);
 }
 
 export async function followCommunity(

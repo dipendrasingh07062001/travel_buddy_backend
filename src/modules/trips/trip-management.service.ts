@@ -17,6 +17,7 @@ import type { PublicTripRecord } from './trip.types.js';
 export interface CreateTripBody {
   communityId?: string;
   destinationName?: string;
+  sharedCommunityId?: string | null;
   originCity: string;
   startDate: string;
   endDate: string;
@@ -37,6 +38,7 @@ export interface UpdateTripBody {
   expectedVersion: number;
   communityId?: string;
   destinationName?: string;
+  sharedCommunityId?: string | null;
   originCity?: string;
   startDate?: string;
   endDate?: string;
@@ -226,38 +228,82 @@ async function validateCommunity(
   }
 }
 
-type TripDestination =
-  | { communityId: string; destinationName: null }
-  | { communityId: null; destinationName: string };
+interface TripPlacementBody {
+  communityId?: string;
+  destinationName?: string;
+  sharedCommunityId?: string | null;
+}
 
 function invalidDestination(message: string): never {
   return invalid('INVALID_DESTINATION', message);
 }
 
-// A typed name that equals exactly one active community links it, so a
-// destination with a hub is not split across custom and linked trips.
-async function resolveDestination(
+// Where the trip goes and which community it is shared with are independent.
+// communityId is the older request that sets both to one community.
+async function readPlacement(
   repository: TripManagementRepository,
-  body: Pick<CreateTripBody, 'communityId' | 'destinationName'>,
-): Promise<TripDestination | undefined> {
-  const { communityId, destinationName } = body;
-  if (communityId !== undefined && destinationName !== undefined) {
-    return invalidDestination('Send either communityId or destinationName.');
-  }
+  body: TripPlacementBody,
+) {
+  const { communityId, destinationName, sharedCommunityId } = body;
   if (communityId !== undefined) {
+    if (destinationName !== undefined) {
+      invalidDestination('Send either communityId or destinationName.');
+    }
+    if (sharedCommunityId !== undefined) {
+      invalidDestination(
+        'Send destinationName with sharedCommunityId, not communityId.',
+      );
+    }
     await validateCommunity(repository, communityId);
-    return { communityId, destinationName: null };
+    return { communityId, name: undefined, shared: undefined };
   }
-  if (destinationName === undefined) return undefined;
-  const name = destinationName.trim();
-  if (name === '') {
-    return invalidDestination('destinationName cannot be blank.');
-  }
+  const name = destinationName?.trim();
+  if (name === '') invalidDestination('destinationName cannot be blank.');
   requireSafePublicText(name);
-  const linkedId = await repository.findActiveCommunityIdByName(name);
-  return linkedId
-    ? { communityId: linkedId, destinationName: null }
-    : { communityId: null, destinationName: name };
+  return { communityId, name, shared: sharedCommunityId };
+}
+
+async function createPlacement(
+  repository: TripManagementRepository,
+  body: TripPlacementBody,
+): Promise<Pick<CreateTripInput, 'communityId' | 'destinationName'>> {
+  const { communityId, name, shared } = await readPlacement(repository, body);
+  if (communityId !== undefined) return { communityId, destinationName: null };
+  if (name === undefined) {
+    return invalidDestination('Send destinationName or communityId.');
+  }
+  if (shared) await validateCommunity(repository, shared);
+  return { communityId: shared ?? null, destinationName: name };
+}
+
+async function updatePlacement(
+  repository: TripManagementRepository,
+  body: TripPlacementBody,
+  trip: PublicTripRecord,
+): Promise<Prisma.TripUncheckedUpdateManyInput> {
+  const { communityId, name, shared } = await readPlacement(repository, body);
+  if (communityId !== undefined) return { communityId, destinationName: null };
+  if (shared === undefined) {
+    if (name === undefined) return {};
+    // A community that was itself the destination leaves with it; one the
+    // trip was shared with stays.
+    return {
+      destinationName: name,
+      ...(trip.destinationName === null && { communityId: null }),
+    };
+  }
+  if (shared === trip.communityId) {
+    return name === undefined ? {} : { destinationName: name };
+  }
+  if (shared) await validateCommunity(repository, shared);
+  // Changing only the sharing must not change where the trip goes, so a
+  // destination that came from the old community is kept by name.
+  const kept =
+    name ?? (trip.destinationName === null ? trip.community?.name : undefined);
+  return {
+    communityId: shared,
+    ...(kept !== undefined && { destinationName: kept }),
+  };
 }
 
 function requireOwner(
@@ -309,10 +355,7 @@ export async function createTrip(
 ): Promise<PublicTripRecord> {
   requireSafePublicText(body.originCity);
   requireSafePublicText(body.description);
-  const destination = await resolveDestination(repository, body);
-  if (!destination) {
-    return invalidDestination('Send communityId or destinationName.');
-  }
+  const placement = await createPlacement(repository, body);
   const startDate = parseDate(body.startDate, 'startDate');
   const endDate = parseDate(body.endDate, 'endDate');
   const budgetMin = body.budgetMin ?? null;
@@ -323,7 +366,7 @@ export async function createTrip(
 
   const input: CreateTripInput = {
     ownerId,
-    ...destination,
+    ...placement,
     originCity: body.originCity.trim(),
     startDate,
     endDate,
@@ -361,7 +404,7 @@ export async function updateTrip(
   requireStatus(trip, editableStatuses);
   requireSafePublicText(body.originCity);
   requireSafePublicText(body.description);
-  const destination = await resolveDestination(repository, body);
+  const placement = await updatePlacement(repository, body, trip);
 
   const startDate = body.startDate
     ? parseDate(body.startDate, 'startDate')
@@ -402,7 +445,7 @@ export async function updateTrip(
     : null;
 
   const data: Prisma.TripUncheckedUpdateManyInput = {
-    ...destination,
+    ...placement,
     ...(body.originCity !== undefined && {
       originCity: body.originCity.trim(),
     }),
