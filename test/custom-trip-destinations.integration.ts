@@ -18,10 +18,6 @@ const userIds = {} as Record<Role, string>;
 const tripIds: string[] = [];
 const communities = {
   single: { id: randomUUID(), name: `Kasol ${run}` },
-  duplicateA: { id: randomUUID(), name: `Twin ${run}` },
-  duplicateB: { id: randomUUID(), name: `twin ${run}` },
-  mixedActive: { id: randomUUID(), name: `Mixed ${run}` },
-  mixedArchived: { id: randomUUID(), name: `Mixed ${run}`, archived: true },
   archivedOnly: { id: randomUUID(), name: `Gone ${run}`, archived: true },
   other: { id: randomUUID(), name: `Other hub ${run}` },
 };
@@ -151,14 +147,14 @@ describe('the destination constraint', () => {
     `;
   }
 
-  it('accepts exactly one destination', async () => {
+  it('accepts a community, a name, or both', async () => {
     await expect(insert(communities.single.id, null)).resolves.toBe(1);
     await expect(insert(null, 'Kasol')).resolves.toBe(1);
+    await expect(insert(communities.single.id, 'Kasol')).resolves.toBe(1);
   });
 
   it.each([
     ['no destination', null, null],
-    ['both', 'community', 'Kasol'],
     ['an empty name', null, ''],
     ['a name of spaces', null, '   '],
     ['a community with an empty name', 'community', ''],
@@ -287,41 +283,29 @@ describe('trips with a typed destination', () => {
   });
 });
 
-describe('linking a typed name to a community', () => {
-  const cases: Array<[string, string, string | null]> = [
-    [
-      'one match in another case',
-      ` ${communities.single.name.toUpperCase()} `,
-      communities.single.id,
-    ],
-    ['two active matches', `TWIN ${run}`, null],
-    [
-      'an active and an archived match',
-      `mixed ${run}`,
-      communities.mixedActive.id,
-    ],
-    ['only an archived match', `Gone ${run}`, null],
-    ['a slug', `custom-destination-${communities.single.id}`, null],
-    ['a region', `Region ${run}`, null],
-    ['extra text', `${communities.single.name}, HP`, null],
-    ['doubled inner spaces', `Kasol  ${run}`, null],
+describe('a typed name never links a community', () => {
+  const cases: Array<[string, string]> = [
+    ['the same name', communities.single.name],
+    ['another case', ` ${communities.single.name.toUpperCase()} `],
+    ['an archived match', `Gone ${run}`],
+    ['a slug', `custom-destination-${communities.single.id}`],
   ];
 
-  it.each(cases)('on create: %s', async (_case, name, linkedId) => {
+  it.each(cases)('on create: %s', async (_case, name) => {
     const id = await createTrip({ destinationName: name });
     expect(await stored(id)).toMatchObject({
-      communityId: linkedId,
-      destinationName: linkedId ? null : name.trim(),
+      communityId: null,
+      destinationName: name.trim(),
     });
   });
 
-  it.each(cases)('on edit: %s', async (_case, name, linkedId) => {
+  it.each(cases)('on edit: %s', async (_case, name) => {
     const id = await createTrip({ communityId: communities.other.id });
     const response = await editTrip(id, { destinationName: name });
     expect(response.statusCode, response.body).toBe(200);
     expect(await stored(id)).toMatchObject({
-      communityId: linkedId,
-      destinationName: linkedId ? null : name.trim(),
+      communityId: null,
+      destinationName: name.trim(),
     });
   });
 });

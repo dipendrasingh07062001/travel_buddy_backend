@@ -1,5 +1,5 @@
 import type { CommunityPostType } from '../../generated/prisma/client.js';
-import type { TripRepository } from '../trips/trip.types.js';
+import type { PublicTripRecord, TripRepository } from '../trips/trip.types.js';
 
 export interface CommunitySummaryRecord {
   id: string;
@@ -61,6 +61,12 @@ export interface ListCommunityPostsQuery {
   pageSize: number;
 }
 
+export type ListCommunityFeedQuery = Omit<ListCommunityPostsQuery, 'type'>;
+
+export type CommunityFeedItem =
+  | { type: 'TRIP'; publishedAt: Date; trip: PublicTripRecord }
+  | { type: 'POST'; publishedAt: Date; post: CommunityPostRecord };
+
 export interface ListRecentCommunityPostsQuery extends ListCommunityPostsQuery {
   // Optional destination filter: a community slug (merged slugs resolve).
   community?: string;
@@ -81,6 +87,11 @@ export interface CommunityRepository {
     communityId: string | null,
     query: ListCommunityPostsQuery,
   ): Promise<{ posts: CommunityPostRecord[]; totalItems: number }>;
+  // Shared upcoming trips and posts together, newest first.
+  listFeed(
+    communityId: string,
+    query: ListCommunityFeedQuery,
+  ): Promise<{ items: CommunityFeedItem[]; totalItems: number }>;
   follow(
     userId: string,
     communityId: string,

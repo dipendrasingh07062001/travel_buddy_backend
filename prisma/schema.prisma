@@ -494,8 +494,10 @@ model CommunityComment {
 model Trip {
   id                         String                @id @default(uuid()) @db.Uuid
   ownerId                    String                @map("owner_id") @db.Uuid
-  // A trip links an active community or names a typed destination, never
-  // both (trips_destination_check, PRD 7.1).
+  // The community the owner shared the trip with; communities are groups of
+  // people, not places. Without a destinationName (older trips and clients)
+  // that community is also the destination. A trip always has at least one of
+  // the two (trips_destination_check).
   communityId                String?               @map("community_id") @db.Uuid
   destinationName            String?               @map("destination_name") @db.VarChar(120)
   originCity                 String                @map("origin_city") @db.VarChar(120)

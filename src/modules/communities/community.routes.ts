@@ -15,6 +15,7 @@ import {
   normalizeTripSearchQuery,
   tripSearchQueryProperties,
 } from '../trips/trip-search.query.js';
+import { presentCommunityFeedItem } from './community-feed.presenter.js';
 import {
   presentCommunity,
   presentCommunityPost,
@@ -25,6 +26,7 @@ import { prismaCommunityRepository } from './community.repository.js';
 import {
   followCommunity,
   listCommunities,
+  listCommunityFeed,
   listCommunityPosts,
   listCommunityTrips,
   listRecentCommunityPosts,
@@ -66,7 +68,7 @@ interface RecentPostListQuery extends CommunityPostListQuery {
   community?: string;
 }
 
-type CommunityTripListQuery = Omit<ListTripsQuery, 'destination'>;
+type CommunityTripListQuery = Omit<ListTripsQuery, 'destination' | 'community'>;
 
 const postTypes = ['DISCUSSION', 'QUESTION', 'EXPERIENCE'] as const;
 const paginationQuerySchema = {
@@ -156,6 +158,17 @@ const recentCommunityPostSchema = {
   properties: {
     ...communityPostSchema.properties,
     community: communityDestinationSchema,
+  },
+} as const;
+
+const communityFeedItemSchema = {
+  type: 'object',
+  required: ['type', 'publishedAt', 'trip', 'post'],
+  properties: {
+    type: { type: 'string', enum: ['TRIP', 'POST'] },
+    publishedAt: { type: 'string', format: 'date-time' },
+    trip: { anyOf: [publicTripSchema, { type: 'null' }] },
+    post: { anyOf: [communityPostSchema, { type: 'null' }] },
   },
 } as const;
 
@@ -347,6 +360,52 @@ export async function registerCommunityRoutes(
       );
       return {
         data: result.posts.map(presentCommunityPost),
+        pagination: pagination(query.page, query.pageSize, result.totalItems),
+      };
+    },
+  );
+
+  app.get<{ Params: SlugParams; Querystring: PageQuery }>(
+    '/communities/:slug/feed',
+    {
+      schema: {
+        tags: ['Communities'],
+        summary: 'Browse shared trips and posts of a community together',
+        params: slugParamsSchema,
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ...paginationQuerySchema,
+            page: { ...paginationQuerySchema.page, maximum: 100 },
+          },
+        },
+        response: {
+          200: {
+            type: 'object',
+            required: ['data', 'pagination'],
+            properties: {
+              data: { type: 'array', items: communityFeedItemSchema },
+              pagination: paginationSchema,
+            },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const viewer = await authenticateRequestIfPresent(request, auth);
+      const query = {
+        ...(viewer && { viewerId: viewer.id }),
+        page: request.query.page ?? 1,
+        pageSize: request.query.pageSize ?? 20,
+      };
+      const result = await listCommunityFeed(
+        request.params.slug,
+        query,
+        repository,
+      );
+      return {
+        data: result.items.map(presentCommunityFeedItem),
         pagination: pagination(query.page, query.pageSize, result.totalItems),
       };
     },

@@ -1,8 +1,13 @@
 import { database } from '../../database/client.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { utcStartOfToday } from '../trips/trip.types.js';
+import {
+  publicTripInclude,
+  publicTripStatuses,
+  utcStartOfToday,
+} from '../trips/trip.types.js';
 import { lockActiveCommunity } from './community-lock.js';
 import type {
+  CommunityFeedItem,
   CommunityRepository,
   CommunitySummaryRecord,
 } from './community.types.js';
@@ -50,10 +55,34 @@ function visiblePostAuthor(viewerId?: string): Prisma.UserWhereInput {
       { profile: null },
       { profile: { communityActivityVisibility: 'PUBLIC' } },
     ],
-    ...(viewerId && {
-      blocksCreated: { none: { blockedId: viewerId } },
-      blocksReceived: { none: { blockerId: viewerId } },
-    }),
+    ...notBlocked(viewerId),
+  };
+}
+
+function notBlocked(viewerId?: string): Prisma.UserWhereInput {
+  return viewerId
+    ? {
+        blocksCreated: { none: { blockedId: viewerId } },
+        blocksReceived: { none: { blockerId: viewerId } },
+      }
+    : {};
+}
+
+function visiblePosts(viewerId?: string): Prisma.CommunityPostWhereInput {
+  return {
+    community: { status: 'ACTIVE' },
+    status: 'PUBLISHED',
+    removedAt: null,
+    author: visiblePostAuthor(viewerId),
+  };
+}
+
+function upcomingTrips(viewerId?: string): Prisma.TripWhereInput {
+  return {
+    status: { in: [...publicTripStatuses] },
+    moderationRemovedAt: null,
+    owner: { status: 'ACTIVE', deletedAt: null, ...notBlocked(viewerId) },
+    endDate: { gte: utcStartOfToday() },
   };
 }
 
@@ -76,10 +105,7 @@ async function addActivityCounts(
       by: ['communityId'],
       where: {
         communityId: { in: communityIds },
-        status: { in: ['PUBLISHED', 'FULL'] },
-        moderationRemovedAt: null,
-        owner: { status: 'ACTIVE', deletedAt: null },
-        endDate: { gte: utcStartOfToday() },
+        ...upcomingTrips(),
       },
       _count: { _all: true },
     }),
@@ -191,11 +217,8 @@ export const prismaCommunityRepository: CommunityRepository = {
   async listPublishedPosts(communityId, query) {
     const where: Prisma.CommunityPostWhereInput = {
       ...(communityId && { communityId }),
-      community: { status: 'ACTIVE' },
-      status: 'PUBLISHED',
-      removedAt: null,
+      ...visiblePosts(query.viewerId),
       ...(query.type && { type: query.type }),
-      author: visiblePostAuthor(query.viewerId),
     };
     const [posts, totalItems] = await database.$transaction([
       database.communityPost.findMany({
@@ -213,6 +236,76 @@ export const prismaCommunityRepository: CommunityRepository = {
       ),
       totalItems,
     };
+  },
+
+  async listFeed(communityId, query) {
+    const tripWhere = {
+      communityId,
+      publishedAt: { not: null },
+      ...upcomingTrips(query.viewerId),
+    } satisfies Prisma.TripWhereInput;
+    const postWhere = {
+      communityId,
+      publishedAt: { not: null },
+      ...visiblePosts(query.viewerId),
+    } satisfies Prisma.CommunityPostWhereInput;
+    // The page can only hold rows among the newest `end` of each kind, so
+    // merge those keys and load full rows for the page alone. The route caps
+    // the page number, which bounds the keys read.
+    const start = (query.page - 1) * query.pageSize;
+    const end = start + query.pageSize;
+    const newest = {
+      select: { id: true, publishedAt: true },
+      orderBy: [{ publishedAt: 'desc' as const }, { id: 'asc' as const }],
+      take: end,
+    };
+    return database.$transaction(
+      async (transaction) => {
+        const tripKeys = await transaction.trip.findMany({
+          where: tripWhere,
+          ...newest,
+        });
+        const postKeys = await transaction.communityPost.findMany({
+          where: postWhere,
+          ...newest,
+        });
+        const totalItems =
+          (await transaction.trip.count({ where: tripWhere })) +
+          (await transaction.communityPost.count({ where: postWhere }));
+        const keys = [...tripKeys, ...postKeys]
+          .sort(
+            (left, right) =>
+              right.publishedAt!.getTime() - left.publishedAt!.getTime() ||
+              (left.id < right.id ? -1 : 1),
+          )
+          .slice(start, end);
+        const ids = keys.map((key) => key.id);
+        const trips = await transaction.trip.findMany({
+          where: { ...tripWhere, id: { in: ids } },
+          include: publicTripInclude,
+        });
+        const posts = await transaction.communityPost.findMany({
+          where: { ...postWhere, id: { in: ids } },
+          select: publicPostSelect,
+        });
+        const items = new Map<string, CommunityFeedItem>();
+        for (const trip of trips) {
+          const publishedAt = trip.publishedAt!;
+          items.set(trip.id, { type: 'TRIP', publishedAt, trip });
+        }
+        for (const post of posts) {
+          const publishedAt = post.publishedAt!;
+          items.set(post.id, {
+            type: 'POST',
+            publishedAt,
+            post: { ...post, publishedAt },
+          });
+        }
+        return { items: ids.map((id) => items.get(id)!), totalItems };
+      },
+      // One snapshot, so a row cannot vanish between its key and its load.
+      { isolationLevel: 'RepeatableRead' },
+    );
   },
 
   follow(userId, communityId) {

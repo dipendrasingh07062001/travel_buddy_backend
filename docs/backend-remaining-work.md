@@ -6,6 +6,14 @@ Frontend/UI implementation belongs to the Flutter developer.
 
 ## Already implemented
 
+- Share a trip with a community: `destinationName` says where a trip goes and
+  the new optional `sharedCommunityId` shares it with any one active community,
+  because communities are groups of people, not places. Nothing is linked
+  automatically any more. `GET /communities/:slug/feed` mixes shared trips and
+  posts. The older `communityId` request still works. One migration relaxes the
+  destination constraint; no backfill. The Flutter app needs the
+  [integration guide](work/share-trip-with-community/flutter-integration.md).
+
 - CORS methods (part of item 35): allowed web origins can now send `PUT`,
   `PATCH` and `DELETE`, not only `GET`, `HEAD` and `POST`. Before this,
   browsers blocked every edit, upload and removal from the web app and the

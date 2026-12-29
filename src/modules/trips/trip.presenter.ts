@@ -1,4 +1,5 @@
 import { publicText } from '../../privacy/public-text.js';
+import { presentPublicDestination } from '../communities/community.presenter.js';
 import { presentTripDestination } from './trip-destination.js';
 import type { PublicTripRecord } from './trip.types.js';
 
@@ -11,6 +12,9 @@ export function presentTrip(trip: PublicTripRecord) {
     id: trip.id,
     originCity: publicText(trip.originCity),
     destination: presentTripDestination(trip),
+    sharedCommunity: trip.community
+      ? presentPublicDestination(trip.community)
+      : null,
     startDate: dateOnly(trip.startDate),
     endDate: dateOnly(trip.endDate),
     dateMode: trip.dateMode,

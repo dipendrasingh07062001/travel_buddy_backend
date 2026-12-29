@@ -1,5 +1,8 @@
 # Flutter integration guide: custom trip destinations
 
+> The auto-link rules below no longer apply. See the newer
+> [sharing guide](../share-trip-with-community/flutter-integration.md).
+
 For the Flutter developer. This describes exactly what changed in the API for
 custom (typed) trip destinations and what the app needs to update. The rules
 are in the README section "Trip management → Destination"; the full schemas
