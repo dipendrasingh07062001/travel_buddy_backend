@@ -87,15 +87,13 @@ beforeAll(async () => {
       data: {
         id: ids[account],
         displayName: `Photo ${account}`,
-        birthDate: new Date('1994-01-10T00:00:00.000Z'),
         authAccounts: {
           create: { provider: 'FIREBASE', providerSubject: subjects[account] },
         },
+        // No birth date, biography or languages: they are optional.
         profile: {
           create: {
             homeCity: 'Delhi',
-            biography: 'Weekend traveller who enjoys small group trips.',
-            languages: ['english'],
             communityActivityVisibility: 'PUBLIC',
           },
         },

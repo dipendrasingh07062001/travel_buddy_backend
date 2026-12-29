@@ -127,6 +127,13 @@ DATA_REQUEST_AUTOMATIC`), cancelled ones give `409 DATA_REQUEST_NOT_OPEN`,
   with an active account, can be the payer of a new expense. New participants
   stay current members.
 
+- Optional profile fields (PRD §5.4): publishing trips, connection requests and
+  community contributions need only a display name and home city; birth date,
+  biography and languages are optional for now. `PROFILE_INCOMPLETE` messages
+  name only the missing fields. No age check applies while the birth date is
+  optional; restoring one before public launch is on the
+  [roadmap](roadmap.md).
+
 - Required profile photo (PRD §5.4): with `PROFILE_PHOTO_REQUIRED=true`,
   publishing trips, connection requests and community contributions also need
   a profile photo. Off by default; the API refuses to start with it on unless

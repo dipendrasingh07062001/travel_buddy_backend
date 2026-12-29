@@ -4,34 +4,33 @@ import type { AuthenticatedUser } from '../auth/auth.types.js';
 
 type CompleteProfileUser = AuthenticatedUser & {
   displayName: string;
-  birthDate: Date;
   profile: NonNullable<AuthenticatedUser['profile']>;
 };
 
-// Actions that expose a user to other travellers require a complete adult
-// profile. The birth date is validated as 18+ when it is set, so requiring it
-// here is what enforces the adult-only rule. A profile photo joins the list
-// only when PROFILE_PHOTO_REQUIRED is on, which needs photo uploads to work.
+const fieldList = new Intl.ListFormat('en', { type: 'conjunction' });
+
+// Actions that expose a user to other travellers require a display name and a
+// home city. Birth date, biography and languages are optional for now, so
+// nothing here enforces the adults-only rule: a birth date is checked as 18+
+// only when it is set. A profile photo joins the list only when
+// PROFILE_PHOTO_REQUIRED is on, which needs photo uploads to work.
 export function requireCompleteProfile(
   user: AuthenticatedUser,
   activity: string,
 ): asserts user is CompleteProfileUser {
-  const photoRequired = env.PROFILE_PHOTO_REQUIRED;
-  if (
-    !user.displayName ||
-    !user.birthDate ||
-    !user.profile?.homeCity ||
-    !user.profile.biography ||
-    user.profile.languages.length === 0 ||
-    (photoRequired && !user.profile.profilePhotoStorageKey)
-  ) {
-    const fields = photoRequired
-      ? 'display name, birth date, home city, biography, languages, and profile photo'
-      : 'display name, birth date, home city, biography, and languages';
+  const missing = [
+    ...(!user.displayName ? ['display name'] : []),
+    ...(!user.profile?.homeCity ? ['home city'] : []),
+    ...(env.PROFILE_PHOTO_REQUIRED && !user.profile?.profilePhotoStorageKey
+      ? ['profile photo']
+      : []),
+  ];
+  if (missing.length > 0) {
+    // Name only what is missing; listing filled fields looks like lost data.
     throw new AppError(
       409,
       'PROFILE_INCOMPLETE',
-      `Complete your ${fields} before ${activity}.`,
+      `Complete your ${fieldList.format(missing)} before ${activity}.`,
     );
   }
 }

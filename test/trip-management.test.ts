@@ -251,7 +251,7 @@ describe('authenticated trip management HTTP contract', () => {
     expect(response.json().error.code).toBe('TRIP_FORBIDDEN');
   });
 
-  it('requires a complete adult profile before publishing', async () => {
+  it('requires a display name and home city before publishing', async () => {
     ownerProfileComplete = false;
     try {
       const response = await app.inject({
