@@ -130,9 +130,9 @@ DATA_REQUEST_AUTOMATIC`), cancelled ones give `409 DATA_REQUEST_NOT_OPEN`,
 - Optional profile fields (PRD §5.4): publishing trips, connection requests and
   community contributions need only a display name and home city; birth date,
   biography and languages are optional for now. `PROFILE_INCOMPLETE` messages
-  name only the missing fields. No age check applies while the birth date is
-  optional; restoring one before public launch is on the
-  [roadmap](roadmap.md).
+  name only the missing fields. Users are not asked to
+  confirm their age (owner's decision, 2026-12-29); the privacy policy will
+  cover it. An entered birth date under 18 is still refused.
 
 - Required profile photo (PRD §5.4): with `PROFILE_PHOTO_REQUIRED=true`,
   publishing trips, connection requests and community contributions also need

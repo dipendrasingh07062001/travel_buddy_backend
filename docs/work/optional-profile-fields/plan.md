@@ -21,8 +21,8 @@ See [`spec.md`](spec.md).
 
 ## Docs
 
-README, `docs/backend-remaining-work.md` and `docs/roadmap.md`, including an
-open entry to restore an age check before public launch.
+README, `docs/backend-remaining-work.md` and `docs/roadmap.md`, including the
+owner's decision on age confirmation.
 
 ## Risks
 

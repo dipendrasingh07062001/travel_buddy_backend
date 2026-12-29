@@ -79,7 +79,11 @@ No migration. All three columns are already nullable or default to empty.
 ## Decisions for the owner
 
 All approved as recommended on 2026-12-29. The owner also agreed to skip the
-separate spec and plan reviews for this item; Codex reviews the finished code.
+separate spec and plan reviews for this item.
+
+Later the same day the owner replaced the D1 follow-up: no age confirmation will
+be added, and the privacy policy will cover it. The owner also asked to push
+before the Codex code review.
 
 - **D1. Age.** Recommended: make birth date optional now for testing, and add a
   roadmap entry to restore an age check (birth date or an "I am 18 or older"
