@@ -77,6 +77,55 @@ describe('PROFILE_PHOTO_REQUIRED setting', () => {
   });
 });
 
+describe('required profile fields', () => {
+  beforeEach(() => {
+    settings.photoRequired = false;
+  });
+
+  function minimal(
+    displayName: string | null,
+    homeCity: string | null,
+  ): AuthenticatedUser {
+    const user = traveller(null);
+    return {
+      ...user,
+      displayName,
+      birthDate: null,
+      profile: { ...user.profile!, homeCity, biography: null, languages: [] },
+    };
+  }
+
+  it('accepts a display name and home city alone', () => {
+    expect(() =>
+      requireCompleteProfile(minimal('Asha', 'Jaipur'), 'publishing a trip'),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['display name', minimal(null, 'Jaipur')],
+    ['home city', minimal('Asha', null)],
+    ['home city', { ...minimal('Asha', null), profile: null }],
+    ['display name and home city', minimal(null, null)],
+  ])('names only the missing fields: %s', (fields, user) => {
+    expect(() => requireCompleteProfile(user, 'publishing a trip')).toThrow(
+      expect.objectContaining({
+        statusCode: 409,
+        code: 'PROFILE_INCOMPLETE',
+        message: `Complete your ${fields} before publishing a trip.`,
+      }),
+    );
+  });
+
+  it('lists the photo with the other missing fields', () => {
+    settings.photoRequired = true;
+    expect(() =>
+      requireCompleteProfile(minimal(null, null), 'publishing a trip'),
+    ).toThrow(
+      'Complete your display name, home city, and profile photo before publishing a trip.',
+    );
+  });
+});
+
 describe('profile completeness with the photo setting', () => {
   beforeEach(() => {
     settings.photoRequired = false;
@@ -96,8 +145,7 @@ describe('profile completeness with the photo setting', () => {
       expect.objectContaining({
         statusCode: 409,
         code: 'PROFILE_INCOMPLETE',
-        message:
-          'Complete your display name, birth date, home city, biography, languages, and profile photo before publishing a trip.',
+        message: 'Complete your profile photo before publishing a trip.',
       }),
     );
     expect(() =>

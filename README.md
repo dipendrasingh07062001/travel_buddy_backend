@@ -394,10 +394,14 @@ not ask again. Trips published before this was recorded show `null`; no
 confirmation is assumed for them. It is a recorded statement, not a check that
 the trip is non-commercial, so reports and moderation still apply.
 
-Publishing requires a complete adult profile: display name, birth date, home
-city, biography, and at least one language. An incomplete profile returns
-`409 PROFILE_INCOMPLETE`. Drafts can be created before the profile is complete.
-The same check applies to connection requests and community contributions.
+Publishing requires a display name and a home city. Without them it returns
+`409 PROFILE_INCOMPLETE`, and the message names only the missing fields. Drafts
+can be created before the profile is complete. The same check applies to
+connection requests and community contributions.
+
+Birth date, biography and languages are optional for now. A birth date under 18
+is still refused, but users are not asked to confirm their age (owner's
+decision, 2026-12-29); the privacy policy will cover it.
 
 A profile photo joins those requirements when `PROFILE_PHOTO_REQUIRED=true`
 (PRD §5.4). It is off by default, and the API refuses to start with it on unless

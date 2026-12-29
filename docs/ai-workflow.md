@@ -2,8 +2,10 @@
 
 A guide for the owner. Claude (Opus 5.5) is the **Builder**: it writes the
 spec, the plan and the code. Codex is the **Reviewer**: it checks each of those
-and runs the full checks before anything is pushed. You approve every gate. The
-rules both agents follow are in [`AGENTS.md`](../AGENTS.md).
+and runs the full checks before anything is pushed. Claude does not wait for
+you to approve the spec or the plan; it asks only when a choice is really
+yours, and always before pushing. The rules both agents follow are in
+[`AGENTS.md`](../AGENTS.md).
 
 ## One-time setup
 
@@ -41,15 +43,20 @@ edits code.
 Replace `<N>`, `<title>` and `<slug>` below, for example `12`,
 `Analytics events` and `item-12-analytics-events`.
 
-### 1. Spec (Builder thread)
+### 1. Spec, plan and build (Builder thread)
 
 ```text
 Read AGENTS.md and docs/roadmap.md. We are starting item <N> (<title>).
 Make sure main is up to date, create the item branch, and write
-docs/work/<slug>/spec.md. Do not write code. Stop when the spec is ready.
+docs/work/<slug>/spec.md and plan.md. Then build it with tests and docs, run
+every check in AGENTS.md "Checks", commit locally and report what you did.
+Do not push.
 ```
 
-### 2. Spec review (Reviewer thread)
+### 2. Spec review (Reviewer thread, optional)
+
+For a large or risky item, ask the Builder to stop after the spec, then use this
+and step 3. Otherwise go straight to step 4.
 
 ```text
 Read AGENTS.md. You are the Reviewer for item <N>. Review
@@ -82,7 +89,7 @@ something you actually want. Then tell the Builder:
 Spec approved. Write docs/work/<slug>/plan.md. No code yet.
 ```
 
-### 3. Plan and plan review
+### 3. Plan and plan review (optional)
 
 Same loop as the spec, with `plan.md` instead of `spec.md`.
 
