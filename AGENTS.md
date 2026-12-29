@@ -8,8 +8,10 @@ agents propose, build, review and verify.
 
 1. **One item at a time.** Work only on the roadmap item the owner named.
    Anything else you notice goes in your report as a suggestion, not a change.
-2. **Explain before code.** No code until the owner approves the spec and the
-   plan (see the workflow below).
+2. **Explain, then build.** Write the spec and plan first, then carry on without
+   waiting for approval, and report what was done. Stop and ask only when the
+   choice is really the owner's: dropping a PRD requirement, weakening privacy
+   or safety, deleting data, spending money, or a request that is unclear.
 3. **Never push, open a pull request or merge without the owner saying so in
    the chat for that item.** Committing locally on the item's branch is fine.
 4. **Be honest.** Report failures, skipped steps and flaky results exactly as
@@ -22,11 +24,11 @@ agents propose, build, review and verify.
 
 ## Roles
 
-| Role         | Default agent   | Does                                                                     | Never                                                |
-| ------------ | --------------- | ------------------------------------------------------------------------ | ---------------------------------------------------- |
-| **Owner**    | the human       | Chooses the item, approves each gate, pushes or allows pushing, merges   |                                                      |
-| **Builder**  | Claude Opus 5.5 | Writes the spec and plan, answers review findings, writes code and tests | Pushes, opens PRs or merges without the owner's OK   |
-| **Reviewer** | Codex           | Reviews the spec, plan and code; runs the full checks; gives a verdict   | Edits anything except the item's `review.md`; pushes |
+| Role         | Default agent   | Does                                                                      | Never                                                |
+| ------------ | --------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **Owner**    | the human       | Chooses the item, answers the Builder's questions, allows pushing, merges |                                                      |
+| **Builder**  | Claude Opus 5.5 | Writes the spec and plan, answers review findings, writes code and tests  | Pushes, opens PRs or merges without the owner's OK   |
+| **Reviewer** | Codex           | Reviews the spec, plan and code; runs the full checks; gives a verdict    | Edits anything except the item's `review.md`; pushes |
 
 If the owner swaps the roles for an item, follow the owner.
 
@@ -35,17 +37,17 @@ If the owner swaps the roles for an item, follow the owner.
 Work files live in `docs/work/<item-slug>/` on the item's branch and are
 committed with the item, so the pull request carries its own reasoning.
 
-| Stage          | Who      | Output                                                      | Gate                                |
-| -------------- | -------- | ----------------------------------------------------------- | ----------------------------------- |
-| 1. Start       | Builder  | Branch `feature/<item-slug>` (or `fix/`) from latest `main` |                                     |
-| 2. Spec        | Builder  | `spec.md`                                                   |                                     |
-| 3. Spec review | Reviewer | Round in `review.md`; Builder revises until `APPROVED`      | **Owner approves the spec**         |
-| 4. Plan        | Builder  | `plan.md`                                                   |                                     |
-| 5. Plan review | Reviewer | Round in `review.md`; Builder revises until `APPROVED`      | **Owner approves the plan**         |
-| 6. Build       | Builder  | Code, tests, docs; all checks run; one local commit         |                                     |
-| 7. Verify      | Reviewer | Code review and full checks in `review.md`                  | `APPROVED`, then **owner OKs push** |
-| 8. Push and PR | Builder  | Push, pull request (only after the owner's OK)              | GitHub CI green                     |
-| 9. After merge | Builder  | Confirm `main` contains the commit, delete the branch       |                                     |
+| Stage          | Who      | Output                                                        | Gate                                |
+| -------------- | -------- | ------------------------------------------------------------- | ----------------------------------- |
+| 1. Start       | Builder  | Branch `feature/<item-slug>` (or `fix/`) from latest `main`   |                                     |
+| 2. Spec        | Builder  | `spec.md`                                                     |                                     |
+| 3. Spec review | Reviewer | Only if the owner asks: round in `review.md` until `APPROVED` | None: the Builder continues         |
+| 4. Plan        | Builder  | `plan.md`                                                     |                                     |
+| 5. Plan review | Reviewer | Only if the owner asks: round in `review.md` until `APPROVED` | None: the Builder continues         |
+| 6. Build       | Builder  | Code, tests, docs; all checks run; one local commit           |                                     |
+| 7. Verify      | Reviewer | Code review and full checks in `review.md`                    | `APPROVED`, then **owner OKs push** |
+| 8. Push and PR | Builder  | Push, pull request (only after the owner's OK)                | GitHub CI green                     |
+| 9. After merge | Builder  | Confirm `main` contains the commit, delete the branch         |                                     |
 
 **Review loops end.** At most 3 rounds per review stage. If the Reviewer still
 has blocking findings after round 3, both agents write a short summary of the
@@ -61,7 +63,8 @@ disagreement in `review.md` and the owner decides.
 - Privacy, safety and abuse considerations.
 - Out of scope.
 - Acceptance criteria as a checklist the Reviewer can test.
-- Decisions the owner must make, each with a recommended default.
+- Decisions: the default chosen for each and why. Mark any that needed the
+  owner's answer (ground rule 2).
 
 ### `plan.md` (how)
 
