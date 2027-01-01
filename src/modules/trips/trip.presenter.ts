@@ -12,9 +12,11 @@ export function presentTrip(trip: PublicTripRecord) {
     id: trip.id,
     originCity: publicText(trip.originCity),
     destination: presentTripDestination(trip),
-    sharedCommunity: trip.community
-      ? presentPublicDestination(trip.community)
-      : null,
+    // An archived community has no page to link to.
+    sharedCommunity:
+      trip.community?.status === 'ACTIVE'
+        ? presentPublicDestination(trip.community)
+        : null,
     startDate: dateOnly(trip.startDate),
     endDate: dateOnly(trip.endDate),
     dateMode: trip.dateMode,

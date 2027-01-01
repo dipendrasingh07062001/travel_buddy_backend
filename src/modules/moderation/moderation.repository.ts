@@ -210,8 +210,8 @@ export async function findStaffReportDetail(
         },
       });
       break;
-    case 'COMMUNITY_POST':
-      target = await database.communityPost.findUnique({
+    case 'COMMUNITY_POST': {
+      const post = await database.communityPost.findUnique({
         where: { id: report.reportedCommunityPostId! },
         select: {
           id: true,
@@ -220,9 +220,18 @@ export async function findStaffReportDetail(
           title: true,
           body: true,
           removedAt: true,
+          images: {
+            select: { storageKey: true },
+            orderBy: { position: 'asc' },
+          },
         },
       });
+      target = post && {
+        ...post,
+        images: post.images.map((image) => publicObjectUrl(image.storageKey)),
+      };
       break;
+    }
     case 'COMMUNITY_COMMENT':
       target = await database.communityComment.findUnique({
         where: { id: report.reportedCommunityCommentId! },

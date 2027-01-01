@@ -111,6 +111,7 @@ function item(status: 'ACTIVE' | 'LEFT' | 'REMOVED'): TripMembershipListItem {
       name: 'Manali',
       region: null,
       countryCode: 'IN',
+      status: 'ACTIVE',
     },
   };
   return {

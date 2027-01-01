@@ -5,10 +5,9 @@ import {
   authenticateRequestIfPresent,
 } from '../auth/auth.service.js';
 import type { AuthRouteDependencies } from '../auth/auth.types.js';
-import {
-  presentCommunityComment,
-  presentCommunityContentPost,
-} from './community-content.presenter.js';
+import { presentCommunityComment } from './community-content.presenter.js';
+import { communityPostSchema, postTypes } from './community-post.schema.js';
+import { presentCommunityPost } from './community.presenter.js';
 import { prismaCommunityContentRepository } from './community-content.repository.js';
 import {
   createCommunityComment,
@@ -17,6 +16,7 @@ import {
   listCommunityComments,
   removeCommunityComment,
   removeCommunityPost,
+  setPostHelpful,
   updateCommunityComment,
   updateCommunityPost,
   type CreateCommunityPostBody,
@@ -41,7 +41,6 @@ interface PageQuery {
   pageSize?: number;
 }
 
-const postTypes = ['DISCUSSION', 'QUESTION', 'EXPERIENCE'] as const;
 const commentStatuses = ['ACTIVE', 'EDITED'] as const;
 
 const authorSchema = {
@@ -50,36 +49,6 @@ const authorSchema = {
   properties: {
     id: { type: 'string', format: 'uuid' },
     displayName: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-  },
-} as const;
-
-const contentPostSchema = {
-  type: 'object',
-  required: [
-    'id',
-    'communityId',
-    'type',
-    'title',
-    'body',
-    'author',
-    'publishedAt',
-    'editedAt',
-    'createdAt',
-    'updatedAt',
-  ],
-  properties: {
-    id: { type: 'string', format: 'uuid' },
-    communityId: { type: 'string', format: 'uuid' },
-    type: { type: 'string', enum: postTypes },
-    title: { type: 'string' },
-    body: { type: 'string' },
-    author: authorSchema,
-    publishedAt: { type: 'string', format: 'date-time' },
-    editedAt: {
-      anyOf: [{ type: 'string', format: 'date-time' }, { type: 'null' }],
-    },
-    createdAt: { type: 'string', format: 'date-time' },
-    updatedAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 
@@ -156,24 +125,32 @@ export async function registerCommunityContentRoutes(
       config: { rateLimit: { max: 20, timeWindow: '1 hour' } },
       schema: {
         tags: ['Communities'],
-        summary: 'Publish a destination community post',
+        summary: 'Publish a post in a community you joined',
+        description:
+          'The title is optional. The body can be left out when there are photos.',
         security: [{ bearerAuth: [] }],
         params: uuidParams('communityId'),
         body: {
           type: 'object',
           additionalProperties: false,
-          required: ['type', 'title', 'body'],
           properties: {
-            type: { type: 'string', enum: postTypes },
-            title: { type: 'string', minLength: 5, maxLength: 160 },
-            body: { type: 'string', minLength: 20, maxLength: 5000 },
+            type: { type: 'string', enum: postTypes, default: 'DISCUSSION' },
+            title: { type: 'string', maxLength: 160 },
+            body: { type: 'string', maxLength: 5000 },
+            imageIds: {
+              type: 'array',
+              maxItems: 4,
+              uniqueItems: true,
+              items: { type: 'string', format: 'uuid' },
+              description: 'Photos from POST /community-images, in order.',
+            },
           },
         },
         response: {
           201: {
             type: 'object',
             required: ['data'],
-            properties: { data: contentPostSchema },
+            properties: { data: communityPostSchema },
           },
         },
       },
@@ -187,7 +164,7 @@ export async function registerCommunityContentRoutes(
         request.body,
         repository,
       );
-      return reply.code(201).send({ data: presentCommunityContentPost(post) });
+      return reply.code(201).send({ data: presentCommunityPost(post) });
     },
   );
 
@@ -202,7 +179,7 @@ export async function registerCommunityContentRoutes(
           200: {
             type: 'object',
             required: ['data'],
-            properties: { data: contentPostSchema },
+            properties: { data: communityPostSchema },
           },
         },
       },
@@ -214,7 +191,7 @@ export async function registerCommunityContentRoutes(
         viewer?.id,
         repository,
       );
-      return { data: presentCommunityContentPost(post) };
+      return { data: presentCommunityPost(post) };
     },
   );
 
@@ -232,15 +209,15 @@ export async function registerCommunityContentRoutes(
           minProperties: 1,
           properties: {
             type: { type: 'string', enum: postTypes },
-            title: { type: 'string', minLength: 5, maxLength: 160 },
-            body: { type: 'string', minLength: 20, maxLength: 5000 },
+            title: { type: 'string', maxLength: 160 },
+            body: { type: 'string', maxLength: 5000 },
           },
         },
         response: {
           200: {
             type: 'object',
             required: ['data'],
-            properties: { data: contentPostSchema },
+            properties: { data: communityPostSchema },
           },
         },
       },
@@ -254,7 +231,7 @@ export async function registerCommunityContentRoutes(
         request.body,
         repository,
       );
-      return { data: presentCommunityContentPost(post) };
+      return { data: presentCommunityPost(post) };
     },
   );
 
@@ -263,7 +240,7 @@ export async function registerCommunityContentRoutes(
     {
       schema: {
         tags: ['Communities'],
-        summary: 'Remove an owned community post',
+        summary: 'Remove your own post, or any post in a community you own',
         security: [{ bearerAuth: [] }],
         params: uuidParams('postId'),
         response: { 204: { type: 'null' } },
@@ -275,6 +252,53 @@ export async function registerCommunityContentRoutes(
       return reply.code(204).send();
     },
   );
+
+  for (const [method, helpful] of [
+    ['POST', true],
+    ['DELETE', false],
+  ] as const) {
+    app.route<{ Params: PostIdParams }>({
+      method,
+      url: '/community-posts/:postId/helpful',
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['Communities'],
+        summary: helpful
+          ? 'Mark a post as helpful'
+          : 'Take back that a post is helpful',
+        security: [{ bearerAuth: [] }],
+        params: uuidParams('postId'),
+        response: {
+          200: {
+            type: 'object',
+            required: ['data'],
+            properties: {
+              data: {
+                type: 'object',
+                required: ['postId', 'viewerHelpful', 'helpfulCount'],
+                properties: {
+                  postId: { type: 'string', format: 'uuid' },
+                  viewerHelpful: { type: 'boolean' },
+                  helpfulCount: { type: 'integer', minimum: 0 },
+                },
+              },
+            },
+          },
+        },
+      },
+      handler: async (request) => {
+        const user = await authenticateRequest(request, auth);
+        return {
+          data: await setPostHelpful(
+            user.id,
+            request.params.postId,
+            helpful,
+            repository,
+          ),
+        };
+      },
+    });
+  }
 
   app.get<{ Params: PostIdParams; Querystring: PageQuery }>(
     '/community-posts/:postId/comments',
@@ -401,7 +425,8 @@ export async function registerCommunityContentRoutes(
     {
       schema: {
         tags: ['Communities'],
-        summary: 'Remove an owned community comment',
+        summary:
+          'Remove your own comment, or any comment in a community you own',
         security: [{ bearerAuth: [] }],
         params: uuidParams('commentId'),
         response: { 204: { type: 'null' } },

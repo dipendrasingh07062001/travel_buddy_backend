@@ -1,4 +1,9 @@
-import type { CommunityPostType } from '../../generated/prisma/client.js';
+import type {
+  CommunityPostType,
+  Prisma,
+  UserStatus,
+} from '../../generated/prisma/client.js';
+import type { communityPostSelect } from './community-post.select.js';
 import type { PublicTripRecord, TripRepository } from '../trips/trip.types.js';
 
 export interface CommunitySummaryRecord {
@@ -8,30 +13,25 @@ export interface CommunitySummaryRecord {
   region: string | null;
   countryCode: string;
   description: string | null;
+  rules: string | null;
   coverImageStorageKey: string | null;
+  version: number;
+  owner: {
+    id: string;
+    displayName: string | null;
+    status: UserStatus;
+  } | null;
   followerCount: number;
   upcomingTripCount: number;
   postCount: number;
 }
 
-export interface CommunityPostRecord {
-  id: string;
-  communityId: string;
-  type: CommunityPostType;
-  title: string;
-  body: string;
-  author: {
-    id: string;
-    displayName: string | null;
-  };
-  community: Pick<
-    CommunitySummaryRecord,
-    'id' | 'slug' | 'name' | 'region' | 'countryCode'
-  >;
-  publishedAt: Date;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export type CommunityPostRecord = Omit<
+  Prisma.CommunityPostGetPayload<{
+    select: ReturnType<typeof communityPostSelect>;
+  }>,
+  'publishedAt'
+> & { publishedAt: Date };
 
 export interface CommunityFollowRecord {
   communityId: string;
@@ -48,6 +48,7 @@ export const communitySortValues = ['name', 'activity'] as const;
 export type CommunitySort = (typeof communitySortValues)[number];
 
 export interface ListCommunitiesQuery {
+  viewerId?: string;
   search?: string;
   sort: CommunitySort;
   page: number;
@@ -81,7 +82,10 @@ export interface CommunityRepository {
   listActive(
     query: ListCommunitiesQuery,
   ): Promise<{ communities: CommunitySummaryRecord[]; totalItems: number }>;
-  findActiveBySlug(slug: string): Promise<CommunitySummaryRecord | null>;
+  findActiveBySlug(
+    slug: string,
+    viewerId?: string,
+  ): Promise<CommunitySummaryRecord | null>;
   // A null community lists posts from every active community.
   listPublishedPosts(
     communityId: string | null,
@@ -96,7 +100,11 @@ export interface CommunityRepository {
     userId: string,
     communityId: string,
   ): Promise<CommunityFollowRecord | null>;
-  unfollow(userId: string, communityId: string): Promise<boolean | null>;
+  unfollow(
+    userId: string,
+    communityId: string,
+  ): Promise<boolean | 'OWNER' | null>;
+  isFollowing(userId: string, communityId: string): Promise<boolean>;
   listFollowed(
     userId: string,
     query: ListFollowedCommunitiesQuery,

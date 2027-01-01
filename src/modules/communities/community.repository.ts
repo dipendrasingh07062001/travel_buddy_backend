@@ -6,74 +6,57 @@ import {
   utcStartOfToday,
 } from '../trips/trip.types.js';
 import { lockActiveCommunity } from './community-lock.js';
+import {
+  communityPostSelect,
+  nobody,
+  notBlocked,
+  visibleAuthor,
+} from './community-post.select.js';
 import type {
   CommunityFeedItem,
   CommunityRepository,
   CommunitySummaryRecord,
 } from './community.types.js';
 
-const communitySelect = {
-  id: true,
-  slug: true,
-  name: true,
-  region: true,
-  countryCode: true,
-  description: true,
-  coverImageStorageKey: true,
-} satisfies Prisma.CommunitySelect;
+function communitySelect(viewerId = nobody) {
+  return {
+    id: true,
+    slug: true,
+    name: true,
+    region: true,
+    countryCode: true,
+    description: true,
+    rules: true,
+    coverImageStorageKey: true,
+    version: true,
+    owner: {
+      select: {
+        id: true,
+        displayName: true,
+        status: true,
+        blocksCreated: {
+          where: { blockedId: viewerId },
+          select: { blockedId: true },
+        },
+        blocksReceived: {
+          where: { blockerId: viewerId },
+          select: { blockerId: true },
+        },
+      },
+    },
+  } satisfies Prisma.CommunitySelect;
+}
 
 type BaseCommunityRecord = Prisma.CommunityGetPayload<{
-  select: typeof communitySelect;
+  select: ReturnType<typeof communitySelect>;
 }>;
-
-const publicPostSelect = {
-  id: true,
-  communityId: true,
-  type: true,
-  title: true,
-  body: true,
-  publishedAt: true,
-  createdAt: true,
-  updatedAt: true,
-  author: { select: { id: true, displayName: true } },
-  community: {
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      region: true,
-      countryCode: true,
-    },
-  },
-} satisfies Prisma.CommunityPostSelect;
-
-function visiblePostAuthor(viewerId?: string): Prisma.UserWhereInput {
-  return {
-    status: 'ACTIVE',
-    deletedAt: null,
-    OR: [
-      { profile: null },
-      { profile: { communityActivityVisibility: 'PUBLIC' } },
-    ],
-    ...notBlocked(viewerId),
-  };
-}
-
-function notBlocked(viewerId?: string): Prisma.UserWhereInput {
-  return viewerId
-    ? {
-        blocksCreated: { none: { blockedId: viewerId } },
-        blocksReceived: { none: { blockerId: viewerId } },
-      }
-    : {};
-}
 
 function visiblePosts(viewerId?: string): Prisma.CommunityPostWhereInput {
   return {
     community: { status: 'ACTIVE' },
     status: 'PUBLISHED',
     removedAt: null,
-    author: visiblePostAuthor(viewerId),
+    author: visibleAuthor(viewerId),
   };
 }
 
@@ -88,6 +71,7 @@ function upcomingTrips(viewerId?: string): Prisma.TripWhereInput {
 
 async function addActivityCounts(
   communities: BaseCommunityRecord[],
+  viewerId?: string,
 ): Promise<CommunitySummaryRecord[]> {
   const communityIds = communities.map((community) => community.id);
   if (communityIds.length === 0) return [];
@@ -97,7 +81,7 @@ async function addActivityCounts(
       by: ['communityId'],
       where: {
         communityId: { in: communityIds },
-        user: { status: 'ACTIVE', deletedAt: null },
+        user: { status: 'ACTIVE', deletedAt: null, ...notBlocked(viewerId) },
       },
       _count: { _all: true },
     }),
@@ -105,7 +89,7 @@ async function addActivityCounts(
       by: ['communityId'],
       where: {
         communityId: { in: communityIds },
-        ...upcomingTrips(),
+        ...upcomingTrips(viewerId),
       },
       _count: { _all: true },
     }),
@@ -115,7 +99,7 @@ async function addActivityCounts(
         communityId: { in: communityIds },
         status: 'PUBLISHED',
         removedAt: null,
-        author: visiblePostAuthor(),
+        author: visibleAuthor(viewerId),
       },
       _count: { _all: true },
     }),
@@ -131,8 +115,13 @@ async function addActivityCounts(
     posts.map((item) => [item.communityId, item._count._all]),
   );
 
-  return communities.map((community) => ({
+  return communities.map(({ owner, ...community }) => ({
     ...community,
+    // People who blocked each other do not see each other here either.
+    owner:
+      owner && !owner.blocksCreated.length && !owner.blocksReceived.length
+        ? owner
+        : null,
     followerCount: followerCounts.get(community.id) ?? 0,
     upcomingTripCount: tripCounts.get(community.id) ?? 0,
     postCount: postCounts.get(community.id) ?? 0,
@@ -152,16 +141,18 @@ export const prismaCommunityRepository: CommunityRepository = {
       }),
     };
     if (query.sort === 'activity') {
-      // Communities are curated by administrators, so ranking the full active
-      // set in memory stays small and reuses the exact counts shown publicly.
+      // Ranking the full active set in memory reuses the exact counts shown
+      // publicly. Each member can own only a few communities, so the set stays
+      // small for now; move this to SQL before there are thousands.
       // The sort is stable, so ties keep the name order.
       const ranked = (
         await addActivityCounts(
           await database.community.findMany({
             where,
-            select: communitySelect,
+            select: communitySelect(query.viewerId),
             orderBy: [{ name: 'asc' }, { id: 'asc' }],
           }),
+          query.viewerId,
         )
       ).sort(
         (left, right) =>
@@ -177,7 +168,7 @@ export const prismaCommunityRepository: CommunityRepository = {
     const [communities, totalItems] = await database.$transaction([
       database.community.findMany({
         where,
-        select: communitySelect,
+        select: communitySelect(query.viewerId),
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -185,16 +176,16 @@ export const prismaCommunityRepository: CommunityRepository = {
       database.community.count({ where }),
     ]);
     return {
-      communities: await addActivityCounts(communities),
+      communities: await addActivityCounts(communities, query.viewerId),
       totalItems,
     };
   },
 
-  async findActiveBySlug(slug) {
+  async findActiveBySlug(slug, viewerId) {
     const community = await database.community.findUnique({
       where: { slug },
       select: {
-        ...communitySelect,
+        ...communitySelect(viewerId),
         status: true,
         mergedIntoId: true,
       },
@@ -206,11 +197,11 @@ export const prismaCommunityRepository: CommunityRepository = {
         : community.mergedIntoId
           ? await database.community.findFirst({
               where: { id: community.mergedIntoId, status: 'ACTIVE' },
-              select: communitySelect,
+              select: communitySelect(viewerId),
             })
           : null;
     return canonical
-      ? ((await addActivityCounts([canonical]))[0] ?? null)
+      ? ((await addActivityCounts([canonical], viewerId))[0] ?? null)
       : null;
   },
 
@@ -223,7 +214,7 @@ export const prismaCommunityRepository: CommunityRepository = {
     const [posts, totalItems] = await database.$transaction([
       database.communityPost.findMany({
         where,
-        select: publicPostSelect,
+        select: communityPostSelect(query.viewerId),
         orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -286,7 +277,7 @@ export const prismaCommunityRepository: CommunityRepository = {
         });
         const posts = await transaction.communityPost.findMany({
           where: { ...postWhere, id: { in: ids } },
-          select: publicPostSelect,
+          select: communityPostSelect(query.viewerId),
         });
         const items = new Map<string, CommunityFeedItem>();
         for (const trip of trips) {
@@ -327,11 +318,27 @@ export const prismaCommunityRepository: CommunityRepository = {
   unfollow(userId, communityId) {
     return database.$transaction(async (transaction) => {
       if (!(await lockActiveCommunity(transaction, communityId))) return null;
+      // An owner who left could no longer post in, or be found in, their own
+      // community.
+      if (
+        (await transaction.community.count({
+          where: { id: communityId, ownerId: userId },
+        })) > 0
+      )
+        return 'OWNER';
       const result = await transaction.communityFollow.deleteMany({
         where: { communityId, userId },
       });
       return result.count > 0;
     });
+  },
+
+  async isFollowing(userId, communityId) {
+    return (
+      (await database.communityFollow.count({
+        where: { userId, communityId },
+      })) === 1
+    );
   },
 
   async listFollowed(userId, query) {
@@ -344,7 +351,7 @@ export const prismaCommunityRepository: CommunityRepository = {
         where,
         select: {
           followedAt: true,
-          community: { select: communitySelect },
+          community: { select: communitySelect(userId) },
         },
         orderBy: [{ followedAt: 'desc' }, { communityId: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
@@ -354,6 +361,7 @@ export const prismaCommunityRepository: CommunityRepository = {
     ]);
     const summaries = await addActivityCounts(
       follows.map((follow) => follow.community),
+      userId,
     );
     return {
       follows: follows.flatMap((follow, index) => {

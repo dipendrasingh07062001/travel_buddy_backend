@@ -1,24 +1,21 @@
+import { AppError } from '../../errors/app-error.js';
 import type {
   CommunityCommentStatus,
   CommunityPostType,
 } from '../../generated/prisma/client.js';
+import type { CommunityPostRecord } from './community.types.js';
+
+export function emptyPostBody() {
+  return new AppError(
+    400,
+    'INVALID_POST_BODY',
+    'Write something, or add a photo.',
+  );
+}
 
 export interface CommunityContentAuthor {
   id: string;
   displayName: string | null;
-}
-
-export interface CommunityContentPostRecord {
-  id: string;
-  communityId: string;
-  type: CommunityPostType;
-  title: string;
-  body: string;
-  author: CommunityContentAuthor;
-  publishedAt: Date;
-  editedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
 }
 
 export interface CommunityCommentRecord {
@@ -38,6 +35,7 @@ export interface CreateCommunityPostInput {
   type: CommunityPostType;
   title: string;
   body: string;
+  imageIds: string[];
   now: Date;
 }
 
@@ -59,15 +57,22 @@ export interface ListCommunityCommentsQuery {
 export interface CommunityContentRepository {
   createPost(
     input: CreateCommunityPostInput,
-  ): Promise<CommunityContentPostRecord | null>;
+  ): Promise<CommunityPostRecord | null>;
   findPublicPost(
     postId: string,
     viewerId?: string,
-  ): Promise<CommunityContentPostRecord | null>;
+  ): Promise<CommunityPostRecord | null>;
   updateOwnPost(
     input: UpdateCommunityPostInput,
-  ): Promise<CommunityContentPostRecord | null>;
-  removeOwnPost(postId: string, authorId: string, now: Date): Promise<boolean>;
+  ): Promise<CommunityPostRecord | null>;
+  // By its author or the owner of its community.
+  removePost(postId: string, userId: string, now: Date): Promise<boolean>;
+  // Null when the viewer cannot see the post.
+  setHelpful(
+    postId: string,
+    userId: string,
+    helpful: boolean,
+  ): Promise<number | 'OWN_POST' | null>;
   listComments(
     postId: string,
     query: ListCommunityCommentsQuery,
@@ -83,11 +88,7 @@ export interface CommunityContentRepository {
     body: string,
     now: Date,
   ): Promise<CommunityCommentRecord | null>;
-  removeOwnComment(
-    commentId: string,
-    authorId: string,
-    now: Date,
-  ): Promise<boolean>;
+  removeComment(commentId: string, userId: string, now: Date): Promise<boolean>;
 }
 
 export interface CommunityContentRouteDependencies {

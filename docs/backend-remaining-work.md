@@ -6,6 +6,17 @@ Frontend/UI implementation belongs to the Flutter developer.
 
 ## Already implemented
 
+- Member-made communities and stories: any member with a complete profile can
+  create a community (`POST /communities`), which is public at once, and edit,
+  illustrate or close it. Posting and commenting now need following it first
+  (`403 COMMUNITY_MEMBERSHIP_REQUIRED`). Posts no longer need a title, can hold
+  up to 4 photos (`POST /community-images`), and can be marked as helpful. The
+  owner can remove posts and comments in their community. Administrators can
+  archive a member-made community while it has content. One migration that only
+  adds; unused photos are deleted by the account cleanup worker. See the
+  [spec](work/member-communities/spec.md). Still open: moderators chosen by the
+  owner, removing a member, pinned posts, reporting a whole community.
+
 - Share a trip with a community: `destinationName` says where a trip goes and
   the new optional `sharedCommunityId` shares it with any one active community,
   because communities are groups of people, not places. Nothing is linked

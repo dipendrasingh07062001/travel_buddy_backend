@@ -131,6 +131,9 @@ beforeAll(async () => {
       },
     });
   }
+  await database.communityFollow.createMany({
+    data: Object.values(userIds).map((userId) => ({ communityId, userId })),
+  });
 });
 
 afterAll(async () => {

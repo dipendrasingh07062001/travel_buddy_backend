@@ -227,6 +227,29 @@ export async function processCommunityCover(
   return { body: output, contentType: 'image/webp', extension: 'webp' };
 }
 
+export async function processPostImage(
+  body: Buffer,
+): Promise<ProcessedFile & { width: number; height: number }> {
+  const output = await reencode(body, (image) =>
+    image.resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }),
+  );
+  if (!output) {
+    throw new AppError(
+      415,
+      'UNSUPPORTED_IMAGE',
+      'Upload a JPEG, PNG, or WebP image.',
+    );
+  }
+  const { width, height } = await sharp(output).metadata();
+  return {
+    body: output,
+    contentType: 'image/webp',
+    extension: 'webp',
+    width,
+    height,
+  };
+}
+
 export async function processReceipt(body: Buffer): Promise<ProcessedFile> {
   if (body.subarray(0, 5).toString('latin1') === '%PDF-') {
     return { body, contentType: 'application/pdf', extension: 'pdf' };

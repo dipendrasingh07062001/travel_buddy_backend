@@ -33,6 +33,7 @@ import {
   registerCommunityAdminRoutes,
   type CommunityAdminRouteOptions,
 } from './modules/communities/community-admin.routes.js';
+import { registerMemberCommunityRoutes } from './modules/communities/member-community.routes.js';
 import type { CommunityRouteDependencies } from './modules/communities/community.types.js';
 import { registerCommunityContentRoutes } from './modules/communities/community-content.routes.js';
 import type { CommunityContentRouteDependencies } from './modules/communities/community-content.types.js';
@@ -212,6 +213,7 @@ export function buildApp(options: BuildAppOptions = {}) {
         options.tripMemberships,
       );
       await registerCommunityRoutes(api, authDependencies, options.communities);
+      await registerMemberCommunityRoutes(api, authDependencies, storage);
       await registerCommunityAdminRoutes(
         api,
         authDependencies,

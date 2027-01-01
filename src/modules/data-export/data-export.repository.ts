@@ -1,6 +1,7 @@
 import { database } from '../../database/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { publicObjectUrl } from '../../storage/object-storage.js';
 
 /** Only records belonging to this account are selected. Never export joined users or internal review notes. */
 export async function createAccountDataExport(userId: string) {
@@ -81,7 +82,10 @@ export async function createAccountDataExport(userId: string) {
         sentConnectionRequests,
         receivedConnectionRequests,
         communityFollows,
+        ownedCommunities,
         communityPosts,
+        communityPostImages,
+        communityPostHelpful,
         communityComments,
         conversationStates,
         checklistItems,
@@ -182,6 +186,20 @@ export async function createAccountDataExport(userId: string) {
           select: { communityId: true, followedAt: true },
           orderBy: { followedAt: 'asc' },
         }),
+        tx.community.findMany({
+          where: { ownerId: userId },
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            region: true,
+            description: true,
+            rules: true,
+            status: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
         tx.communityPost.findMany({
           where: { authorId: userId },
           select: {
@@ -197,6 +215,30 @@ export async function createAccountDataExport(userId: string) {
             createdAt: true,
             updatedAt: true,
           },
+          orderBy: { createdAt: 'asc' },
+        }),
+        tx.communityPostImage
+          .findMany({
+            where: { uploaderId: userId },
+            select: {
+              id: true,
+              postId: true,
+              storageKey: true,
+              width: true,
+              height: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          })
+          .then((images) =>
+            images.map(({ storageKey, ...image }) => ({
+              ...image,
+              url: publicObjectUrl(storageKey),
+            })),
+          ),
+        tx.communityPostHelpful.findMany({
+          where: { userId },
+          select: { postId: true, createdAt: true },
           orderBy: { createdAt: 'asc' },
         }),
         tx.communityComment.findMany({
@@ -463,7 +505,10 @@ export async function createAccountDataExport(userId: string) {
           sentConnectionRequests,
           receivedConnectionRequests,
           communityFollows,
+          ownedCommunities,
           communityPosts,
+          communityPostImages,
+          communityPostHelpful,
           communityComments,
           conversationStates,
           checklistItems,

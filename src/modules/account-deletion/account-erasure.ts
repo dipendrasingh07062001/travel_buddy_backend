@@ -1,3 +1,4 @@
+import { removeUnusedPostImages } from '../communities/community-image.repository.js';
 import { database } from '../../database/client.js';
 import {
   processAccountCleanupBatch,
@@ -40,6 +41,20 @@ async function eraseAccount(
         data: { status: 'COMPLETED', completedAt: now },
       });
       if (claimed.count !== 1) return false;
+      // The account, then every community it has something in, then that: the
+      // order that merging and bringing back a community use.
+      await tx.$queryRaw`
+        SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
+      `;
+      await tx.$queryRaw`
+        SELECT id FROM communities
+        WHERE owner_id = ${userId}::uuid
+          OR id IN (SELECT community_id FROM community_follows
+                    WHERE user_id = ${userId}::uuid)
+          OR id IN (SELECT community_id FROM community_posts
+                    WHERE author_id = ${userId}::uuid)
+        ORDER BY id FOR UPDATE
+      `;
       const user = await tx.user.findUniqueOrThrow({
         where: { id: userId },
         select: {
@@ -248,6 +263,12 @@ async function eraseAccount(
       await tx.tripAlertSubscription.deleteMany({ where: { userId } });
       await tx.notification.deleteMany({ where: { recipientId: userId } });
       await tx.communityFollow.deleteMany({ where: { userId } });
+      await tx.communityPostHelpful.deleteMany({ where: { userId } });
+      // The community belongs to everyone who joined it, so it stays.
+      await tx.community.updateMany({
+        where: { ownerId: userId },
+        data: { ownerId: null },
+      });
       await tx.userBlock.deleteMany({
         where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
       });
@@ -394,6 +415,11 @@ export async function processAccountErasures(
         'Purging moderation records failed',
       );
     }
+  }
+  try {
+    await removeUnusedPostImages(options.logger, now);
+  } catch (error) {
+    options.logger.error({ err: error }, 'Removing unused photos failed');
   }
   result.cleanup = await processAccountCleanupBatch(options);
   return result;

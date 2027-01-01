@@ -83,6 +83,7 @@ const activityRepository: ProfileActivityRepository = {
               id: tripId,
               type: 'QUESTION',
               title: 'A public question',
+              body: 'What should I pack?',
               publishedAt: now,
               community,
             },
@@ -100,7 +101,12 @@ const activityRepository: ProfileActivityRepository = {
               id: tripId,
               createdAt: now,
               editedAt: null,
-              post: { id: tripId, title: 'Public discussion', community },
+              post: {
+                id: tripId,
+                title: 'Public discussion',
+                body: 'Text',
+                community,
+              },
             },
           ],
         };

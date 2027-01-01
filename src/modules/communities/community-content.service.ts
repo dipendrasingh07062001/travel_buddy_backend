@@ -3,15 +3,17 @@ import { requireSafePublicText } from '../../privacy/public-text.js';
 import type { CommunityPostType } from '../../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { requireCompleteProfile } from '../profiles/profile-completeness.js';
-import type {
-  CommunityContentRepository,
-  ListCommunityCommentsQuery,
+import {
+  emptyPostBody,
+  type CommunityContentRepository,
+  type ListCommunityCommentsQuery,
 } from './community-content.types.js';
 
 export interface CreateCommunityPostBody {
-  type: CommunityPostType;
-  title: string;
-  body: string;
+  type?: CommunityPostType;
+  title?: string;
+  body?: string;
+  imageIds?: string[];
 }
 
 export interface UpdateCommunityPostBody {
@@ -20,7 +22,7 @@ export interface UpdateCommunityPostBody {
   body?: string;
 }
 
-function requireCommunityProfile(user: AuthenticatedUser): void {
+export function requireCommunityProfile(user: AuthenticatedUser): void {
   requireCompleteProfile(user, 'contributing to a community');
   if (user.profile.communityActivityVisibility !== 'PUBLIC') {
     throw new AppError(
@@ -31,28 +33,24 @@ function requireCommunityProfile(user: AuthenticatedUser): void {
   }
 }
 
+// A title is optional; a given one still has to say something.
 function cleanTitle(value: string): string {
   const title = value.trim();
-  if (title.length < 5) {
+  if (title && title.length < 5) {
     throw new AppError(
       400,
       'INVALID_POST_TITLE',
-      'The post title must contain at least 5 non-space characters.',
+      'A title needs at least 5 non-space characters, or leave it out.',
     );
   }
   requireSafePublicText(title);
   return title;
 }
 
+// Empty is only fine next to photos, which the caller checks.
 function cleanPostBody(value: string): string {
   const body = value.trim();
-  if (body.length < 20) {
-    throw new AppError(
-      400,
-      'INVALID_POST_BODY',
-      'The post body must contain at least 20 non-space characters.',
-    );
-  }
+  if (body && body.length < 2) throw emptyPostBody();
   requireSafePublicText(body);
   return body;
 }
@@ -78,12 +76,16 @@ export async function createCommunityPost(
   now = new Date(),
 ) {
   requireCommunityProfile(user);
+  const text = cleanPostBody(body.body ?? '');
+  const imageIds = body.imageIds ?? [];
+  if (!text && imageIds.length === 0) throw emptyPostBody();
   const post = await repository.createPost({
     communityId,
     authorId: user.id,
-    type: body.type,
-    title: cleanTitle(body.title),
-    body: cleanPostBody(body.body),
+    type: body.type ?? 'DISCUSSION',
+    title: cleanTitle(body.title ?? ''),
+    body: text,
+    imageIds,
     now,
   });
   if (!post) {
@@ -139,13 +141,37 @@ export async function removeCommunityPost(
   repository: CommunityContentRepository,
   now = new Date(),
 ) {
-  if (!(await repository.removeOwnPost(postId, userId, now))) {
+  if (!(await repository.removePost(postId, userId, now))) {
     throw new AppError(
       404,
       'COMMUNITY_POST_NOT_FOUND',
       'Community post not found.',
     );
   }
+}
+
+export async function setPostHelpful(
+  userId: string,
+  postId: string,
+  helpful: boolean,
+  repository: CommunityContentRepository,
+) {
+  const helpfulCount = await repository.setHelpful(postId, userId, helpful);
+  if (helpfulCount === null) {
+    throw new AppError(
+      404,
+      'COMMUNITY_POST_NOT_FOUND',
+      'Community post not found.',
+    );
+  }
+  if (helpfulCount === 'OWN_POST') {
+    throw new AppError(
+      409,
+      'OWN_POST',
+      'You cannot mark your own post as helpful.',
+    );
+  }
+  return { postId, viewerHelpful: helpful, helpfulCount };
 }
 
 export async function listCommunityComments(
@@ -215,7 +241,7 @@ export async function removeCommunityComment(
   repository: CommunityContentRepository,
   now = new Date(),
 ) {
-  if (!(await repository.removeOwnComment(commentId, userId, now))) {
+  if (!(await repository.removeComment(commentId, userId, now))) {
     throw new AppError(
       404,
       'COMMUNITY_COMMENT_NOT_FOUND',

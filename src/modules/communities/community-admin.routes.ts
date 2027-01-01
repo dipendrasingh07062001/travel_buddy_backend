@@ -123,6 +123,8 @@ const adminCommunitySchema = {
     'version',
     'mergedIntoId',
     'coverImageUrl',
+    'memberCreated',
+    'ownerId',
     'createdAt',
     'updatedAt',
     '_count',
@@ -140,6 +142,13 @@ const adminCommunitySchema = {
       anyOf: [{ type: 'string', format: 'uuid' }, { type: 'null' }],
     },
     coverImageUrl: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    memberCreated: {
+      type: 'boolean',
+      description: 'Made by a member; it can be archived while it has content.',
+    },
+    ownerId: {
+      anyOf: [{ type: 'string', format: 'uuid' }, { type: 'null' }],
+    },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' },
     _count: {
@@ -343,7 +352,7 @@ export async function registerCommunityAdminRoutes(
       {
         schema: {
           tags: [adminApiTags.communities],
-          summary: `${path === 'archive' ? 'Archive an empty' : 'Reactivate an archived'} destination community`,
+          summary: `${path === 'archive' ? 'Archive an empty or member-made' : 'Reactivate an archived'} community`,
           security: [{ bearerAuth: [] }],
           params: communityParams,
           body: {

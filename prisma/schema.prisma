@@ -332,6 +332,9 @@ model User {
   communityPosts             CommunityPost[]
   communityComments          CommunityComment[]
   communityAdminActions      CommunityAdminAction[]    @relation("CommunityAdminActor")
+  ownedCommunities           Community[]
+  communityPostImages        CommunityPostImage[]
+  communityPostHelpful       CommunityPostHelpful[]
   checklistItemsCreated      TripChecklistItem[]       @relation("ChecklistItemCreator")
   checklistItemsCompleted    TripChecklistItem[]       @relation("ChecklistItemCompleter")
   expensesCreated            Expense[]                 @relation("ExpenseCreator")
@@ -403,6 +406,12 @@ model Community {
   version              Int                     @default(1)
   mergedIntoId         String?                 @map("merged_into_id") @db.Uuid
   coverImageStorageKey String?                 @map("cover_image_storage_key") @db.VarChar(500)
+  rules                String?                 @db.VarChar(2000)
+  // The member who made it. Null for hubs made by administrators and after the
+  // owner's account is erased, so memberCreated keeps the difference.
+  ownerId              String?                 @map("owner_id") @db.Uuid
+  memberCreated        Boolean                 @default(false) @map("member_created")
+  owner                User?                   @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   mergedInto           Community?              @relation("CommunityMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
   mergedFrom           Community[]             @relation("CommunityMerge")
   trips                Trip[]
@@ -416,6 +425,7 @@ model Community {
 
   @@index([status, name])
   @@index([mergedIntoId])
+  @@index([ownerId])
   @@map("communities")
 }
 
@@ -450,26 +460,59 @@ model CommunityFollow {
 }
 
 model CommunityPost {
-  id          String              @id @default(uuid()) @db.Uuid
-  communityId String              @map("community_id") @db.Uuid
-  authorId    String              @map("author_id") @db.Uuid
+  id          String                 @id @default(uuid()) @db.Uuid
+  communityId String                 @map("community_id") @db.Uuid
+  authorId    String                 @map("author_id") @db.Uuid
   type        CommunityPostType
-  status      CommunityPostStatus @default(DRAFT)
-  title       String              @db.VarChar(160)
-  body        String              @db.VarChar(5000)
-  publishedAt DateTime?           @map("published_at") @db.Timestamptz(6)
-  editedAt    DateTime?           @map("edited_at") @db.Timestamptz(6)
-  removedAt   DateTime?           @map("removed_at") @db.Timestamptz(6)
-  community   Community           @relation(fields: [communityId], references: [id], onDelete: Cascade)
-  author      User                @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  status      CommunityPostStatus    @default(DRAFT)
+  title       String                 @db.VarChar(160)
+  body        String                 @db.VarChar(5000)
+  publishedAt DateTime?              @map("published_at") @db.Timestamptz(6)
+  editedAt    DateTime?              @map("edited_at") @db.Timestamptz(6)
+  removedAt   DateTime?              @map("removed_at") @db.Timestamptz(6)
+  community   Community              @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  author      User                   @relation(fields: [authorId], references: [id], onDelete: Restrict)
   comments    CommunityComment[]
+  images      CommunityPostImage[]
+  helpful     CommunityPostHelpful[]
   reports     Report[]
-  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([communityId, status, publishedAt])
   @@index([authorId, status, publishedAt])
   @@map("community_posts")
+}
+
+// A photo is uploaded first and attached when the post is published. Rows of
+// unused photos and of removed posts are swept together with their files.
+model CommunityPostImage {
+  id         String         @id @default(uuid()) @db.Uuid
+  uploaderId String         @map("uploader_id") @db.Uuid
+  postId     String?        @map("post_id") @db.Uuid
+  position   Int            @default(0) @db.SmallInt
+  storageKey String         @unique @map("storage_key") @db.VarChar(500)
+  width      Int
+  height     Int
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  uploader   User           @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
+  post       CommunityPost? @relation(fields: [postId], references: [id], onDelete: Restrict)
+
+  @@index([postId, position])
+  @@index([uploaderId, createdAt])
+  @@map("community_post_images")
+}
+
+model CommunityPostHelpful {
+  postId    String        @map("post_id") @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@index([userId])
+  @@map("community_post_helpful")
 }
 
 model CommunityComment {

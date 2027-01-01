@@ -1,6 +1,14 @@
 import { database } from '../../database/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { Prisma, type CommunityStatus } from '../../generated/prisma/client.js';
+import {
+  communityNameKey,
+  requireFreeCommunityName,
+} from './community-lock.js';
+import {
+  lockAccount,
+  maximumOwnedCommunities,
+} from './member-community.repository.js';
 
 export interface CommunityMetadata {
   name: string;
@@ -76,6 +84,7 @@ export async function createAdminCommunity(
 ) {
   try {
     return await database.$transaction(async (transaction) => {
+      await requireFreeCommunityName(transaction, metadata.name, null);
       const community = await transaction.community.create({
         data: { slug, ...metadata },
         include: adminCommunityInclude,
@@ -114,11 +123,15 @@ export async function updateAdminCommunity(
   reason: string,
 ) {
   return database.$transaction(async (transaction) => {
-    const before = requireCommunity(
-      await transaction.community.findUnique({ where: { id } }),
-    );
+    const before = await lockCommunity(transaction, id);
     if (before.status !== 'ACTIVE' || before.version !== expectedVersion)
       throw stateConflict();
+    if (
+      metadata.name !== undefined &&
+      communityNameKey(metadata.name) !== communityNameKey(before.name)
+    ) {
+      await requireFreeCommunityName(transaction, metadata.name, id);
+    }
     const changed = await transaction.community.updateMany({
       where: { id, status: 'ACTIVE', version: expectedVersion },
       data: { ...metadata, version: { increment: 1 } },
@@ -157,17 +170,17 @@ export async function changeCommunityStatus(
   reason: string,
 ) {
   return database.$transaction(async (transaction) => {
+    const owned =
+      targetStatus === 'ACTIVE' &&
+      (await transaction.community.findUnique({
+        where: { id },
+        select: { ownerId: true },
+      }));
+    // Before the community, as when the owner creates another one.
+    if (owned && owned.ownerId) await lockAccount(transaction, owned.ownerId);
     // FOR UPDATE serializes status changes with new trips, follows, posts, and
     // duplicate merges. New content takes a shared lock on the same row.
-    await transaction.$queryRaw`
-      SELECT id FROM communities WHERE id = ${id}::uuid FOR UPDATE
-    `;
-    const before = requireCommunity(
-      await transaction.community.findUnique({
-        where: { id },
-        include: adminCommunityInclude,
-      }),
-    );
+    const before = await lockCommunity(transaction, id);
     if (before.version !== expectedVersion || before.status === targetStatus)
       throw stateConflict();
     if (targetStatus === 'ACTIVE' && before.mergedIntoId) {
@@ -177,8 +190,11 @@ export async function changeCommunityStatus(
         'A merged community cannot be reactivated.',
       );
     }
+    // A community a member made can be taken down with everything in it:
+    // merging spam into another community is no answer.
     if (
       targetStatus === 'ARCHIVED' &&
+      !before.memberCreated &&
       (before._count.trips > 0 ||
         before._count.posts > 0 ||
         before._count.followers > 0 ||
@@ -189,6 +205,26 @@ export async function changeCommunityStatus(
         'COMMUNITY_NOT_EMPTY',
         'Merge or relocate content and followers before archiving this community.',
       );
+    }
+    if (targetStatus === 'ACTIVE') {
+      await requireFreeCommunityName(transaction, before.name, id);
+      if (before.ownerId) {
+        const active = await transaction.community.count({
+          where: { ownerId: before.ownerId, status: 'ACTIVE' },
+        });
+        if (active >= maximumOwnedCommunities) {
+          throw new AppError(
+            409,
+            'COMMUNITY_LIMIT_REACHED',
+            `The owner already runs ${maximumOwnedCommunities} communities.`,
+          );
+        }
+        // Closing it removed the owner's own follow.
+        await transaction.communityFollow.createMany({
+          data: { communityId: id, userId: before.ownerId },
+          skipDuplicates: true,
+        });
+      }
     }
     const after = await transaction.community.update({
       where: { id },
@@ -225,10 +261,14 @@ export async function mergeAdminCommunities(
   }
   return database.$transaction(
     async (transaction) => {
-      // Consistent lock order avoids a deadlock when two admins merge at once.
+      // Consistent lock order avoids a deadlock when two admins merge at once,
+      // or an owner's account is erased. Communities merged into the source
+      // are redirected below, so they are locked here too; a new one would
+      // have changed the version of the source.
       await transaction.$queryRaw`
         SELECT id FROM communities
         WHERE id IN (${sourceId}::uuid, ${targetId}::uuid)
+          OR merged_into_id = ${sourceId}::uuid
         ORDER BY id FOR UPDATE
       `;
       const [foundSource, foundTarget] = await Promise.all([

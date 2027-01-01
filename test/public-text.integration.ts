@@ -88,6 +88,9 @@ beforeAll(async () => {
       },
     });
   }
+  await database.communityFollow.createMany({
+    data: userIds.map((userId) => ({ communityId, userId })),
+  });
   const trip = await api('POST', '/trips', tripBody());
   expect(trip.statusCode).toBe(201);
   tripId = trip.json().data.id as string;
