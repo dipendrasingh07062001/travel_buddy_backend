@@ -215,3 +215,45 @@ compares after locking. Erasure now also locks the communities the account
 follows or posted in, so a merge of a community it does not own is covered too.
 The new test checks that the chained merge does not hold the post while it waits;
 it fails without the fix.
+
+## Code review, round 4
+
+Verdict: APPROVED
+
+Reviewed `6ea1703..6b2d099`. C3-1 is resolved. The B-to-C merge locks
+A, B and C in ID order before touching the post. Erasure also locks
+communities the user follows or has posted in. A competing merge into B
+increments B's version, which is checked after locking and before writes.
+
+### Critical
+
+None.
+
+### Medium
+
+None.
+
+### Minor
+
+- C4-1 [suggestion] `test/member-communities.integration.ts:176,891`.
+  If the second merge takes over 500 ms to reach the database, the probe
+  can lock the post and release A before the merge starts, so even the old
+  implementation can pass. Wait with a bounded timeout until PostgreSQL
+  reports the merge blocked by the transaction holding A, then probe the
+  post with NOWAIT.
+
+### Checks
+
+Reviewer runs used the supplied Git Bash wrapper and only the designated
+throwaway database. Output stayed in the terminal under the single-file
+write restriction.
+
+- `npm run typecheck` and `npm run lint` passed.
+- `npm run test` passed 611/611 across 38 files.
+- `npm run test:integration -- test/member-communities.integration.ts`
+  passed 27/27 with a pg concurrent-query deprecation warning.
+- `git diff --check HEAD~1 HEAD` passed.
+- Inspected Builder logs without rerunning the full suite, build or audit.
+  `unit.log` shows 611/611. `integration.log` shows 569/570 with the known
+  notifications ordering failure. `build.log` shows Prisma generation and
+  no build error. `audit.log` reports five moderate vulnerabilities.
