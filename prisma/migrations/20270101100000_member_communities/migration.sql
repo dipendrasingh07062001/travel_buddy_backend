@@ -57,4 +57,3 @@ ALTER TABLE "community_post_helpful" ADD CONSTRAINT "community_post_helpful_post
 
 -- AddForeignKey
 ALTER TABLE "community_post_helpful" ADD CONSTRAINT "community_post_helpful_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-

@@ -3,10 +3,14 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { requireFeatureAllowed } from '../moderation/restriction.repository.js';
 import { notifyAffectedUser } from '../moderation/moderation-shared.js';
 import { AppError } from '../../errors/app-error.js';
-import { lockActiveCommunity } from './community-lock.js';
+import {
+  lockActiveCommunity,
+  lockOwnActiveCommunity,
+} from './community-lock.js';
 import { requireCommunityMember } from './community-membership.js';
 import {
   communityPostSelect,
+  notBlocked,
   visibleAuthor,
   visibleComment,
 } from './community-post.select.js';
@@ -39,14 +43,6 @@ function publicPostWhere(
     community: { status: 'ACTIVE' },
     author: visibleAuthor(viewerId),
   };
-}
-
-// The author, or the owner of the community it is in.
-function authorOrOwner(userId: string): Prisma.CommunityPostWhereInput[] {
-  return [
-    { authorId: userId },
-    { community: { status: 'ACTIVE', ownerId: userId } },
-  ];
 }
 
 function withPublishedAt<T extends { publishedAt: Date | null }>(
@@ -83,7 +79,15 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
         },
         select: { id: true },
       });
-      for (const [position, imageId] of input.imageIds.entries()) {
+      // In one order everywhere, so two posts with the same photos cannot wait
+      // for each other.
+      const images = input.imageIds
+        .map((imageId, position) => ({
+          imageId: imageId.toLowerCase(),
+          position,
+        }))
+        .sort((left, right) => (left.imageId < right.imageId ? -1 : 1));
+      for (const { imageId, position } of images) {
         // Only the author's own photo that no other post uses.
         const attached = await transaction.communityPostImage.updateMany({
           where: { id: imageId, uploaderId: input.authorId, postId: null },
@@ -152,10 +156,18 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
   removePost(postId, userId, now) {
     return database.$transaction(async (transaction) => {
       const post = await transaction.communityPost.findFirst({
-        where: { id: postId, OR: authorOrOwner(userId) },
-        select: { authorId: true },
+        where: { id: postId },
+        select: { authorId: true, communityId: true },
       });
       if (!post) return false;
+      // Otherwise the owner of the community it is in, which the lock keeps
+      // from being merged into somebody else's.
+      if (
+        post.authorId !== userId &&
+        !(await lockOwnActiveCommunity(transaction, post.communityId, userId))
+      ) {
+        return false;
+      }
       const result = await transaction.communityPost.updateMany({
         where: { id: postId, status: 'PUBLISHED', removedAt: null },
         data: { status: 'REMOVED', removedAt: now },
@@ -197,7 +209,10 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
         });
       }
       return transaction.communityPostHelpful.count({
-        where: { postId, user: { status: 'ACTIVE', deletedAt: null } },
+        where: {
+          postId,
+          user: { status: 'ACTIVE', deletedAt: null, ...notBlocked(userId) },
+        },
       });
     });
   },
@@ -234,8 +249,17 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
         where: publicPostWhere(postId, authorId),
         select: { communityId: true },
       });
-      if (!post) return null;
+      if (!post || !(await lockActiveCommunity(transaction, post.communityId)))
+        return null;
       await requireCommunityMember(transaction, authorId, post.communityId);
+      // Read again now that the community cannot be archived or merged.
+      const current = await transaction.communityPost.count({
+        where: {
+          ...publicPostWhere(postId, authorId),
+          communityId: post.communityId,
+        },
+      });
+      if (current !== 1) return null;
       return transaction.communityComment.create({
         data: { postId, authorId, body },
         select: commentSelect,
@@ -273,16 +297,20 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
   removeComment(commentId, userId, now) {
     return database.$transaction(async (transaction) => {
       const comment = await transaction.communityComment.findFirst({
-        where: {
-          id: commentId,
-          OR: [
-            { authorId: userId },
-            { post: { community: { status: 'ACTIVE', ownerId: userId } } },
-          ],
-        },
-        select: { authorId: true },
+        where: { id: commentId },
+        select: { authorId: true, post: { select: { communityId: true } } },
       });
       if (!comment) return false;
+      if (
+        comment.authorId !== userId &&
+        !(await lockOwnActiveCommunity(
+          transaction,
+          comment.post.communityId,
+          userId,
+        ))
+      ) {
+        return false;
+      }
       const result = await transaction.communityComment.updateMany({
         where: {
           id: commentId,

@@ -13,8 +13,8 @@
   every place that lists posts.
 - `community-image.repository.ts`: photo upload and the clean-up of unused
   photos, run by the existing account cleanup worker.
-- `community-lock.ts`: `keepDestinationNames` moved here; both administrator
-  and owner edits need it.
+- `community-lock.ts`: the owner lock and the free-name check, shared by
+  members and administrators.
 - Changed: community and community-content modules, community administration,
   storage uploads, trip presenter, account erasure, data export, moderation
   report detail, profile activity, `app.ts`.
@@ -43,3 +43,7 @@
 - The admin panel refuses to archive a community with content by itself, so it
   needs a small change before staff can use the new rule there. Not part of
   this branch.
+- After review round 1: an owner's removals, comments, covers and reports check
+  again under a lock; covers and photos are noted for clean-up before they are
+  stored; administrators' create, rename and reactivate follow the name and
+  limit rules; owners and counts leave out people who blocked each other.

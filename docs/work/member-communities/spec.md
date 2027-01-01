@@ -60,8 +60,11 @@ owner cannot leave: `409 COMMUNITY_OWNER_CANNOT_LEAVE`.
 A community a member made can be archived while it has content, because
 merging spam into another community is no answer. Hubs made by administrators
 keep the "must be empty" rule. `memberCreated` is added to the admin response.
-Posts of an archived community are hidden already; shared trips stay public
-but no longer name it. Reactivating brings everything back.
+Posts of an archived community are hidden already; trips shared with it stay
+public without naming it. A trip from an older client that has the community as
+its destination is hidden meanwhile, as before. Reactivating brings everything
+back, unless the name was taken or the owner already runs 5. Administrators
+now need a free name as well.
 
 ## Data
 

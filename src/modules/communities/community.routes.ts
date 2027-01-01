@@ -238,7 +238,9 @@ export async function registerCommunityRoutes(
       },
     },
     async (request) => {
+      const viewer = await authenticateRequestIfPresent(request, auth);
       const query: ListCommunitiesQuery = {
+        ...(viewer && { viewerId: viewer.id }),
         ...(request.query.search && { search: request.query.search }),
         sort: request.query.sort ?? 'name',
         page: request.query.page ?? 1,
@@ -273,6 +275,7 @@ export async function registerCommunityRoutes(
       const community = await requireActiveCommunity(
         request.params.slug,
         repository,
+        viewer?.id,
       );
       return {
         data: {

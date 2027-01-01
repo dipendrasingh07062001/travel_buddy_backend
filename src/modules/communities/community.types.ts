@@ -48,6 +48,7 @@ export const communitySortValues = ['name', 'activity'] as const;
 export type CommunitySort = (typeof communitySortValues)[number];
 
 export interface ListCommunitiesQuery {
+  viewerId?: string;
   search?: string;
   sort: CommunitySort;
   page: number;
@@ -81,7 +82,10 @@ export interface CommunityRepository {
   listActive(
     query: ListCommunitiesQuery,
   ): Promise<{ communities: CommunitySummaryRecord[]; totalItems: number }>;
-  findActiveBySlug(slug: string): Promise<CommunitySummaryRecord | null>;
+  findActiveBySlug(
+    slug: string,
+    viewerId?: string,
+  ): Promise<CommunitySummaryRecord | null>;
   // A null community lists posts from every active community.
   listPublishedPosts(
     communityId: string | null,

@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 
 import { AppError } from '../../errors/app-error.js';
 import {
-  deleteObjectQuietly,
   requireStorage,
   type ObjectStorage,
 } from '../../storage/object-storage.js';
@@ -16,7 +15,6 @@ import {
 } from '../../storage/uploads.js';
 import { authenticateRequest } from '../auth/auth.service.js';
 import type { AuthRouteDependencies } from '../auth/auth.types.js';
-import { setCommunityCoverImage } from './community-admin.repository.js';
 import { parseExpectedVersion } from './community-admin.service.js';
 import { requireCommunityProfile } from './community-content.service.js';
 import { createPostImage } from './community-image.repository.js';
@@ -27,7 +25,9 @@ import { communitySchema } from './community.routes.js';
 import { requireActiveCommunity } from './community.service.js';
 import {
   closeMemberCommunity,
+  expectCoverUpload,
   requireOwnedCommunity,
+  setOwnCover,
 } from './member-community.repository.js';
 import {
   changeCommunity,
@@ -66,10 +66,10 @@ const oneCommunity = {
   properties: { data: communitySchema },
 } as const;
 
-async function communityResponse(slug: string) {
+async function communityResponse(slug: string, viewerId: string) {
   return {
     data: presentCommunity(
-      await requireActiveCommunity(slug, prismaCommunityRepository),
+      await requireActiveCommunity(slug, prismaCommunityRepository, viewerId),
     ),
   };
 }
@@ -103,7 +103,7 @@ export async function registerMemberCommunityRoutes(
       const user = await authenticateRequest(request, auth);
       await app.policyGate.require(user.id, 'creating a community');
       const slug = await startCommunity(user, request.body);
-      return reply.code(201).send(await communityResponse(slug));
+      return reply.code(201).send(await communityResponse(slug, user.id));
     },
   );
 
@@ -136,6 +136,7 @@ export async function registerMemberCommunityRoutes(
           request.params.communityId,
           request.body,
         ),
+        user.id,
       );
     },
   );
@@ -196,6 +197,7 @@ export async function registerMemberCommunityRoutes(
       );
       const cover = await processCommunityCover(upload.file);
       const key = `community-covers/${communityId}/${randomUUID()}.${cover.extension}`;
+      await expectCoverUpload(user.id, key);
       await store.putObject({
         bucket: 'public',
         key,
@@ -203,28 +205,10 @@ export async function registerMemberCommunityRoutes(
         contentType: cover.contentType,
         cacheControl: cacheForever,
       });
-      let change;
-      try {
-        change = await setCommunityCoverImage(
-          user.id,
-          communityId,
-          expectedVersion,
-          key,
-          'The owner changed the cover image.',
-        );
-      } catch (error) {
-        await deleteObjectQuietly(store, 'public', key, request.log);
-        throw error;
-      }
-      if (change.previousKey) {
-        await deleteObjectQuietly(
-          store,
-          'public',
-          change.previousKey,
-          request.log,
-        );
-      }
-      return communityResponse(change.community.slug);
+      return communityResponse(
+        await setOwnCover(user.id, communityId, expectedVersion, key),
+        user.id,
+      );
     },
   );
 
@@ -257,6 +241,9 @@ export async function registerMemberCommunityRoutes(
         await readSingleUpload(request, 'image', maximumImageBytes),
       );
       const key = `community-posts/${randomUUID()}.${photo.extension}`;
+      // Noted first: a photo that fails to store is cleaned up like any other
+      // unused one.
+      const image = await createPostImage(user.id, key, photo);
       await store.putObject({
         bucket: 'public',
         key,
@@ -264,13 +251,6 @@ export async function registerMemberCommunityRoutes(
         contentType: photo.contentType,
         cacheControl: cacheForever,
       });
-      let image;
-      try {
-        image = await createPostImage(user.id, key, photo);
-      } catch (error) {
-        await deleteObjectQuietly(store, 'public', key, request.log);
-        throw error;
-      }
       return reply.code(201).send({ data: presentPostImage(image) });
     },
   );

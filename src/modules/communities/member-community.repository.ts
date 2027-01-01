@@ -4,7 +4,12 @@ import { database } from '../../database/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { requireFeatureAllowed } from '../moderation/restriction.repository.js';
-import { keepDestinationNames } from './community-lock.js';
+import { containsSensitivePublicText } from '../../privacy/public-text.js';
+import { queueAccountCleanup } from '../account-deletion/account-cleanup.js';
+import {
+  communityNameKey,
+  requireFreeCommunityName,
+} from './community-lock.js';
 
 export const maximumOwnedCommunities = 5;
 
@@ -30,28 +35,26 @@ function slugBase(name: string): string {
   return slug || 'community';
 }
 
-// Holds the name until the transaction ends, so two members cannot take it at
-// the same moment.
-async function requireFreeName(
+// Suspensions, restrictions and deletions of an account lock the same row, so
+// none of them slips in between. Locked before any community.
+export async function lockAccount(
   transaction: Prisma.TransactionClient,
-  name: string,
-  exceptId: string | null,
+  userId: string,
+): Promise<boolean> {
+  const rows = await transaction.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM users
+    WHERE id = ${userId}::uuid AND status = 'ACTIVE' AND deleted_at IS NULL
+    FOR NO KEY UPDATE
+  `;
+  return rows.length === 1;
+}
+
+async function requireAccount(
+  transaction: Prisma.TransactionClient,
+  userId: string,
 ): Promise<void> {
-  await transaction.$executeRaw`
-    SELECT pg_advisory_xact_lock(hashtext('community-name'), hashtext(lower(${name})))
-  `;
-  const taken = await transaction.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM communities
-    WHERE status = 'ACTIVE' AND lower(name) = lower(${name})
-      AND id IS DISTINCT FROM ${exceptId}::uuid
-    LIMIT 1
-  `;
-  if (taken.length > 0) {
-    throw new AppError(
-      409,
-      'COMMUNITY_NAME_TAKEN',
-      'A community with this name already exists. Join it, or choose another name.',
-    );
+  if (!(await lockAccount(transaction, userId))) {
+    throw new AppError(403, 'ACCOUNT_DISABLED', 'This account is disabled.');
   }
 }
 
@@ -77,6 +80,14 @@ async function lockOwned(
   return community;
 }
 
+function versionConflict(): AppError {
+  return new AppError(
+    409,
+    'COMMUNITY_VERSION_CONFLICT',
+    'The community changed. Refresh it before trying again.',
+  );
+}
+
 function create(
   ownerId: string,
   slug: string,
@@ -84,9 +95,7 @@ function create(
 ): Promise<string> {
   return database.$transaction(async (transaction) => {
     // One at a time per member, so the limit below holds.
-    await transaction.$queryRaw`
-      SELECT id FROM users WHERE id = ${ownerId}::uuid FOR UPDATE
-    `;
+    await requireAccount(transaction, ownerId);
     await requireFeatureAllowed(transaction, ownerId, 'COMMUNITY_POSTING');
     const owned = await transaction.community.count({
       where: { ownerId, status: 'ACTIVE' },
@@ -98,7 +107,7 @@ function create(
         `You can run up to ${maximumOwnedCommunities} communities at a time.`,
       );
     }
-    await requireFreeName(transaction, details.name, null);
+    await requireFreeCommunityName(transaction, details.name, null);
     const community = await transaction.community.create({
       data: {
         ...details,
@@ -127,8 +136,13 @@ export async function createMemberCommunity(
   ownerId: string,
   details: MemberCommunityDetails,
 ): Promise<string> {
-  const base = slugBase(details.name);
-  const withEnding = () => `${base}-${randomBytes(3).toString('hex')}`;
+  const name = slugBase(details.name);
+  // Turning signs into hyphens can make a harmless name read like a phone
+  // number, and the address stays after a rename.
+  const base = containsSensitivePublicText(name) ? 'community' : name;
+  // Letters only, so they cannot complete a number in the name either.
+  const withEnding = () =>
+    `${base}-${Array.from(randomBytes(6), (byte) => String.fromCharCode(97 + (byte % 26))).join('')}`;
   const isTaken =
     reservedSlugs.has(base) ||
     (await database.community.count({ where: { slug: base } })) > 0;
@@ -153,20 +167,15 @@ export function updateMemberCommunity(
   changes: Partial<MemberCommunityDetails>,
 ): Promise<string> {
   return database.$transaction(async (transaction) => {
+    await requireAccount(transaction, ownerId);
     await requireFeatureAllowed(transaction, ownerId, 'COMMUNITY_POSTING');
     const before = await lockOwned(transaction, ownerId, id);
-    if (before.version !== expectedVersion) {
-      throw new AppError(
-        409,
-        'COMMUNITY_VERSION_CONFLICT',
-        'The community changed. Refresh it before trying again.',
-      );
-    }
+    if (before.version !== expectedVersion) throw versionConflict();
     if (
       changes.name !== undefined &&
-      changes.name.toLowerCase() !== before.name.toLowerCase()
+      communityNameKey(changes.name) !== communityNameKey(before.name)
     ) {
-      await requireFreeName(transaction, changes.name, id);
+      await requireFreeCommunityName(transaction, changes.name, id);
     }
     await transaction.community.update({
       where: { id },
@@ -204,12 +213,75 @@ export async function requireOwnedCommunity(
   });
 }
 
+// An upload takes minutes at most.
+const abandonedUploadMs = 60 * 60 * 1000;
+
+/**
+ * Notes a cover before it is stored. Unless `setOwnCover` uses it, the
+ * account cleanup deletes the file, whatever went wrong in between.
+ */
+export async function expectCoverUpload(
+  ownerId: string,
+  key: string,
+): Promise<void> {
+  await database.$transaction((transaction) =>
+    queueAccountCleanup(
+      transaction,
+      ownerId,
+      [{ kind: 'PUBLIC_OBJECT', target: key }],
+      new Date(Date.now() + abandonedUploadMs),
+    ),
+  );
+}
+
+export function setOwnCover(
+  ownerId: string,
+  id: string,
+  expectedVersion: number,
+  key: string,
+): Promise<string> {
+  return database.$transaction(async (transaction) => {
+    // All checked again: storing the photo took a while.
+    await requireAccount(transaction, ownerId);
+    await requireFeatureAllowed(transaction, ownerId, 'COMMUNITY_POSTING');
+    const before = await lockOwned(transaction, ownerId, id);
+    if (before.version !== expectedVersion) throw versionConflict();
+    const kept = await transaction.accountCleanupTask.deleteMany({
+      where: { kind: 'PUBLIC_OBJECT', target: key, claimedAt: null },
+    });
+    if (kept.count !== 1) throw versionConflict();
+    await transaction.community.update({
+      where: { id },
+      data: { coverImageStorageKey: key, version: { increment: 1 } },
+    });
+    if (before.coverImageStorageKey) {
+      await queueAccountCleanup(
+        transaction,
+        ownerId,
+        [{ kind: 'PUBLIC_OBJECT', target: before.coverImageStorageKey }],
+        new Date(),
+      );
+    }
+    await transaction.communityAdminAction.create({
+      data: {
+        actorId: ownerId,
+        communityId: id,
+        action: 'COVER_IMAGE_SET',
+        reason: 'The owner changed the cover image.',
+        details: { replaced: before.coverImageStorageKey !== null },
+      },
+    });
+    return before.slug;
+  });
+}
+
 export function closeMemberCommunity(
   ownerId: string,
   id: string,
 ): Promise<void> {
   return database.$transaction(async (transaction) => {
-    const community = await lockOwned(transaction, ownerId, id);
+    await requireAccount(transaction, ownerId);
+    await lockOwned(transaction, ownerId, id);
     // The lock keeps new followers, posts and trips out meanwhile.
     const others = [
       await transaction.communityFollow.count({
@@ -233,7 +305,6 @@ export function closeMemberCommunity(
         'Other people already joined or posted here, so it cannot be closed.',
       );
     }
-    await keepDestinationNames(transaction, community);
     await transaction.communityFollow.deleteMany({
       where: { communityId: id },
     });

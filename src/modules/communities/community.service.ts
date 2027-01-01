@@ -11,8 +11,12 @@ import type {
 export async function requireActiveCommunity(
   slug: string,
   repository: CommunityRepository,
+  viewerId?: string,
 ) {
-  const community = await repository.findActiveBySlug(slug.toLowerCase());
+  const community = await repository.findActiveBySlug(
+    slug.toLowerCase(),
+    viewerId,
+  );
   if (!community) {
     throw new AppError(404, 'COMMUNITY_NOT_FOUND', 'Community not found.');
   }
@@ -25,6 +29,7 @@ export function listCommunities(
 ) {
   const search = query.search?.trim();
   return repository.listActive({
+    ...(query.viewerId && { viewerId: query.viewerId }),
     sort: query.sort,
     page: query.page,
     pageSize: query.pageSize,

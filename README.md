@@ -561,7 +561,8 @@ visibility can participate through:
 - `GET` or `POST /api/v1/community-posts/:postId/comments`
 - `PATCH` or `DELETE /api/v1/community-comments/:commentId`
 
-Only authors may edit or remove their content. Removal is soft so moderation
+Only authors may edit their content; they and the owner of the community may
+remove it. Removal is soft so moderation
 evidence is retained. Public feeds exclude removed content, non-public account
 activity, disabled accounts, and blocked authors for authenticated viewers.
 Posts and comments can be reported through `POST /api/v1/reports` using
@@ -579,7 +580,7 @@ The backend provides these routes for an eventual admin interface:
   country code, or description. The slug is immutable so shared links remain
   stable.
 - `POST /api/v1/admin/communities/:communityId/archive` archives an **empty**
-  hub; `/reactivate` restores an archived, non-merged hub.
+  hub, or one a member made whatever is in it; `/reactivate` restores an archived, non-merged hub.
 - `POST /api/v1/admin/communities/:communityId/merge` moves trips, posts, and
   follows to another active hub. Duplicate follows are consolidated, keeping
   the earliest follow date. The old slug resolves to the canonical destination.

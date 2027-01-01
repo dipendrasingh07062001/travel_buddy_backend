@@ -1,5 +1,8 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 
+/** An id no account has, for what a guest has done. */
+export const nobody = '00000000-0000-0000-0000-000000000000';
+
 export function notBlocked(viewerId?: string): Prisma.UserWhereInput {
   return viewerId
     ? {
@@ -64,13 +67,21 @@ export function communityPostSelect(viewerId?: string) {
     images: { select: postImageSelect, orderBy: { position: 'asc' } },
     // The viewer's own mark. Guests match nobody.
     helpful: {
-      where: { userId: viewerId ?? '00000000-0000-0000-0000-000000000000' },
+      where: { userId: viewerId ?? nobody },
       select: { userId: true },
     },
     _count: {
       select: {
         comments: { where: visibleComment(viewerId) },
-        helpful: { where: { user: { status: 'ACTIVE', deletedAt: null } } },
+        helpful: {
+          where: {
+            user: {
+              status: 'ACTIVE',
+              deletedAt: null,
+              ...notBlocked(viewerId),
+            },
+          },
+        },
       },
     },
   } satisfies Prisma.CommunityPostSelect;

@@ -59,6 +59,14 @@ function reportTargetData(
   };
 }
 
+function targetNotFound(): AppError {
+  return new AppError(
+    404,
+    'REPORT_TARGET_NOT_FOUND',
+    'Report target not found.',
+  );
+}
+
 export const prismaSafetyRepository: SafetyRepository = {
   async findActiveUser(userId) {
     return (
@@ -227,6 +235,19 @@ export const prismaSafetyRepository: SafetyRepository = {
   },
 
   createReport(input) {
+    if (input.targetType === 'COMMUNITY_POST') {
+      // Locked, so it cannot be removed and lose its photos before the report
+      // that keeps them is saved.
+      return database.$transaction(async (transaction) => {
+        const posts = await transaction.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM community_posts
+          WHERE id = ${input.targetId}::uuid AND status = 'PUBLISHED'
+          FOR SHARE
+        `;
+        if (posts.length !== 1) throw targetNotFound();
+        return transaction.report.create({ data: reportTargetData(input) });
+      });
+    }
     if (input.targetType !== 'PROFILE_PHOTO') {
       return database.report.create({ data: reportTargetData(input) });
     }
@@ -237,11 +258,7 @@ export const prismaSafetyRepository: SafetyRepository = {
         select: { profilePhotoStorageKey: true },
       });
       if (!profile?.profilePhotoStorageKey) {
-        throw new AppError(
-          404,
-          'REPORT_TARGET_NOT_FOUND',
-          'Report target not found.',
-        );
+        throw targetNotFound();
       }
       return transaction.report.create({
         data: {

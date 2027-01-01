@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type * as EnvModule from '../src/config/env.js';
 import { database } from '../src/database/client.js';
+import { Prisma } from '../src/generated/prisma/client.js';
 import type { AuthenticatedUser } from '../src/modules/auth/auth.types.js';
 import { createAccountDataExport } from '../src/modules/data-export/data-export.repository.js';
 import { removeUnusedPostImages } from '../src/modules/communities/community-image.repository.js';
@@ -51,9 +52,14 @@ function user(person: Person): AuthenticatedUser {
 }
 
 const objects = new Map<string, PutObjectInput>();
+// Runs once, while the next file is being stored.
+let whileStoring: (() => Promise<unknown>) | undefined;
 const storage: ObjectStorage = {
   async putObject(input) {
     objects.set(input.key, input);
+    const change = whileStoring;
+    whileStoring = undefined;
+    await change?.();
   },
   async getObject(_bucket, key) {
     return objects.get(key)?.body ?? null;
@@ -148,6 +154,33 @@ async function upload(
 }
 
 const logger = app.log;
+
+/**
+ * Makes `change` while `request` is already running: the request waits for the
+ * locked row and then has to see what changed.
+ */
+async function during<T>(
+  table: 'communities' | 'community_posts',
+  id: string,
+  request: () => Promise<T>,
+  change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<T> {
+  let answer: Promise<T> | undefined;
+  await database.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM ${Prisma.raw(table)} WHERE id = ${id}::uuid FOR UPDATE
+    `;
+    answer = request();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await change(tx);
+  });
+  return answer!;
+}
+const cleanups = (key: string) =>
+  database.accountCleanupTask.findMany({ where: { target: key } });
+const coverKey = async (id: string) =>
+  (await database.community.findUniqueOrThrow({ where: { id } }))
+    .coverImageStorageKey!;
 let photo: Buffer;
 let community: { id: string; slug: string; version: number };
 
@@ -257,7 +290,7 @@ describe('creating and running a community', () => {
     const same = await create('member', `Hill-Walkers! ${run}`);
     expect(same.status).toBe(201);
     expect(same.data.slug).toMatch(
-      new RegExp(`^hill-walkers-${run}-[0-9a-f]{6}$`),
+      new RegExp(`^hill-walkers-${run}-[a-z]{6}$`),
     );
   });
 
@@ -303,9 +336,13 @@ describe('creating and running a community', () => {
     ).toBe('NO_COMMUNITY_CHANGES');
   });
 
+  it('does not put a phone number in the address', async () => {
+    const { data } = await create('guestlike', `Hills ${run}x 98765/43210`);
+    expect(data.slug).toMatch(/^community/);
+  });
+
   it('takes a cover from the owner and deletes the one it replaces', async () => {
     const url = `/communities/${community.id}/cover-image`;
-    const before = objects.size;
     expect(
       (await upload('PUT', url, 'member', photo, ['expectedVersion', '2']))
         .code,
@@ -317,6 +354,8 @@ describe('creating and running a community', () => {
     expect(first.data.coverImageUrl).toContain(
       `https://media.example.test/community-covers/${community.id}/`,
     );
+    const firstKey = await coverKey(community.id);
+    expect(await cleanups(firstKey)).toEqual([]);
     const second = await upload('PUT', url, 'owner', photo, [
       'expectedVersion',
       '3',
@@ -325,7 +364,36 @@ describe('creating and running a community', () => {
     expect(
       (await upload('PUT', url, 'owner', photo, ['expectedVersion', '3'])).code,
     ).toBe('COMMUNITY_VERSION_CONFLICT');
-    expect(objects.size).toBe(before + 1);
+    expect(await cleanups(firstKey)).toHaveLength(1);
+    expect(await cleanups(await coverKey(community.id))).toEqual([]);
+    // The refused one is deleted too, whatever happens to this request.
+    expect(await cleanups([...objects.keys()].at(-1)!)).toHaveLength(1);
+  });
+
+  it('checks the account again after a cover was stored', async () => {
+    const mine = (await create('guestlike', `Cover Race ${run}`)).data;
+    whileStoring = () =>
+      database.accountRestriction.create({
+        data: {
+          userId: people.guestlike,
+          feature: 'COMMUNITY_POSTING',
+          reason: 'Made during an upload.',
+          createdById: people.admin,
+          startsAt: new Date(),
+        },
+      });
+    const refused = await upload(
+      'PUT',
+      `/communities/${mine.id}/cover-image`,
+      'guestlike',
+      photo,
+      ['expectedVersion', '1'],
+    );
+    expect(refused.code).toBe('FEATURE_RESTRICTED');
+    expect(await coverKey(mine.id)).toBeNull();
+    await database.accountRestriction.deleteMany({
+      where: { userId: people.guestlike },
+    });
   });
 
   it('can be closed only while nobody else uses it', async () => {
@@ -539,6 +607,115 @@ describe('joining and posting stories', () => {
     ]);
   });
 
+  it('attaches the same photos once when two posts race for them', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const ids = [
+        (await upload('POST', '/community-images', 'member', photo)).data.id,
+        (await upload('POST', '/community-images', 'member', photo)).data.id,
+      ];
+      const url = `/communities/${community.id}/posts`;
+      const posts = await Promise.all([
+        call('POST', url, 'member', { imageIds: ids }),
+        call('POST', url, 'member', { imageIds: ids.toReversed() }),
+      ]);
+      expect(posts.map(({ status }) => status).sort()).toEqual([201, 400]);
+      const winner = posts.find(({ status }) => status === 201)!;
+      expect(winner.data.images).toHaveLength(2);
+    }
+  });
+
+  it('does not act on a post that moved or went while it waited', async () => {
+    const posted = async () =>
+      (
+        await call('POST', `/communities/${community.id}/posts`, 'member', {
+          body: 'Racing story',
+        })
+      ).data.id as string;
+    const other = (await create('racer', `Merge Target ${run}`)).data;
+    const moved = await posted();
+    const comment = (
+      await call('POST', `/community-posts/${moved}/comments`, 'member', {
+        body: 'Stays',
+      })
+    ).data;
+    const merge = (tx: Prisma.TransactionClient) =>
+      Promise.all([
+        tx.communityPost.update({
+          where: { id: moved },
+          data: { communityId: other.id },
+        }),
+        tx.community.update({
+          where: { id: community.id },
+          data: { status: 'ARCHIVED' },
+        }),
+      ]);
+    const requests = await during(
+      'communities',
+      community.id,
+      () =>
+        Promise.all([
+          call('DELETE', `/community-posts/${moved}`, 'owner'),
+          call('DELETE', `/community-comments/${comment.id}`, 'owner'),
+          call('POST', `/community-posts/${moved}/comments`, 'owner', {
+            body: 'Too late',
+          }),
+        ]),
+      merge,
+    );
+    expect(requests.map(({ status }) => status)).toEqual([404, 404, 404]);
+    await database.community.update({
+      where: { id: community.id },
+      data: { status: 'ACTIVE' },
+    });
+
+    const removed = await posted();
+    const report = await during(
+      'community_posts',
+      removed,
+      () =>
+        call('POST', '/reports', 'owner', {
+          targetType: 'COMMUNITY_POST',
+          targetId: removed,
+          reason: 'OTHER',
+          details: 'Sent while the author removes it.',
+        }),
+      (tx) =>
+        tx.communityPost.update({
+          where: { id: removed },
+          data: { status: 'REMOVED', removedAt: new Date() },
+        }),
+    );
+    expect(report.code).toBe('REPORT_TARGET_NOT_FOUND');
+  });
+
+  it('hides people who blocked each other', async () => {
+    const shown = async (person?: Person) =>
+      (await call('GET', `/communities/${community.slug}`, person)).data;
+    const before = await shown('member');
+    expect(before.owner.id).toBe(people.owner);
+    const { id } = (
+      await call('POST', `/communities/${community.id}/posts`, 'owner', {
+        body: 'From the owner',
+      })
+    ).data;
+    await call('POST', `/community-posts/${id}/helpful`, 'member');
+    for (const [blockerId, blockedId] of [
+      [people.owner, people.member],
+      [people.member, people.owner],
+    ] as const) {
+      await database.userBlock.create({ data: { blockerId, blockedId } });
+      const now = await shown('member');
+      expect(now.owner).toBeNull();
+      expect(now.activity.followers).toBe(before.activity.followers - 1);
+      const followed = await call('GET', '/me/followed-communities', 'member');
+      expect(followed.data[0].community.owner).toBeNull();
+      const post = await call('GET', `/community-posts/${id}`, 'owner');
+      expect(post.data.helpfulCount).toBe(0);
+      expect((await shown()).owner.id).toBe(people.owner);
+      await database.userBlock.deleteMany({ where: { blockerId, blockedId } });
+    }
+  });
+
   it('exports what the account owns', async () => {
     const { activity } = (await createAccountDataExport(people.owner))!;
     expect(activity.ownedCommunities.map(({ id }) => id)).toEqual([
@@ -550,19 +727,21 @@ describe('joining and posting stories', () => {
 
 describe('staff', () => {
   it('take down a member community with content and can bring it back', async () => {
+    const data = {
+      ownerId: people.member,
+      communityId: community.id,
+      originCity: 'Delhi',
+      startDate: new Date('2099-01-01'),
+      endDate: new Date('2099-01-03'),
+      durationDays: 3,
+      desiredGroupSize: 4,
+      status: 'PUBLISHED' as const,
+      publishedAt: new Date(),
+    };
     const trip = await database.trip.create({
-      data: {
-        ownerId: people.member,
-        communityId: community.id,
-        originCity: 'Delhi',
-        startDate: new Date('2099-01-01'),
-        endDate: new Date('2099-01-03'),
-        durationDays: 3,
-        desiredGroupSize: 4,
-        status: 'PUBLISHED',
-        publishedAt: new Date(),
-      },
+      data: { ...data, destinationName: 'Chopta' },
     });
+    const legacy = await database.trip.create({ data });
     const change = async (action: string, version: number) =>
       call('POST', `/admin/communities/${community.id}/${action}`, 'admin', {
         expectedVersion: version,
@@ -580,11 +759,39 @@ describe('staff', () => {
     );
     const shown = await call('GET', `/trips/${trip.id}`);
     expect(shown.data.sharedCommunity).toBeNull();
-    expect(shown.data.destination.name).toBe(`Hill Wälkers ${run}`);
+    expect(shown.data.destination.name).toBe('Chopta');
+    // As before: a trip going to the community itself is hidden meanwhile.
+    expect((await call('GET', `/trips/${legacy.id}`)).status).toBe(404);
     expect((await change('reactivate', 5)).status).toBe(200);
+    const restored = (await call('GET', `/trips/${trip.id}`)).data;
+    expect(restored.sharedCommunity.id).toBe(community.id);
+    const back = (await call('GET', `/trips/${legacy.id}`)).data;
+    expect(back.destination.slug).toBe(community.slug);
+  });
+
+  it('bring one back only with a free name and room for its owner', async () => {
+    const reactivate = (id: string) =>
+      call('POST', `/admin/communities/${id}/reactivate`, 'admin', {
+        expectedVersion: 2,
+        reason: 'The owner asked for it.',
+      });
+    const closed = (await create('guestlike', `Return ${run}`)).data;
+    await call('DELETE', `/communities/${closed.id}`, 'guestlike');
+    const copy = (await create('racer', `return ${run}`)).data;
+    expect((await reactivate(closed.id)).code).toBe('COMMUNITY_NAME_TAKEN');
+    await call('DELETE', `/communities/${copy.id}`, 'racer');
+    expect((await reactivate(closed.id)).status).toBe(200);
     expect(
-      (await call('GET', `/trips/${trip.id}`)).data.sharedCommunity.id,
-    ).toBe(community.id);
+      (await call('GET', `/communities/${closed.slug}`, 'guestlike')).data
+        .viewer,
+    ).toEqual({ joined: true, isOwner: true });
+
+    const [old] = await database.community.findMany({
+      where: { ownerId: people.busy },
+    });
+    await call('DELETE', `/communities/${old!.id}`, 'busy');
+    expect((await create('busy', `Busy again ${run}`)).status).toBe(201);
+    expect((await reactivate(old!.id)).code).toBe('COMMUNITY_LIMIT_REACHED');
   });
 
   it('can keep an account from creating communities and adding photos', async () => {

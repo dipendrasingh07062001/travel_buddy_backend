@@ -1,7 +1,14 @@
 import { database } from '../../database/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { Prisma, type CommunityStatus } from '../../generated/prisma/client.js';
-import { keepDestinationNames } from './community-lock.js';
+import {
+  communityNameKey,
+  requireFreeCommunityName,
+} from './community-lock.js';
+import {
+  lockAccount,
+  maximumOwnedCommunities,
+} from './member-community.repository.js';
 
 export interface CommunityMetadata {
   name: string;
@@ -77,6 +84,7 @@ export async function createAdminCommunity(
 ) {
   try {
     return await database.$transaction(async (transaction) => {
+      await requireFreeCommunityName(transaction, metadata.name, null);
       const community = await transaction.community.create({
         data: { slug, ...metadata },
         include: adminCommunityInclude,
@@ -115,11 +123,15 @@ export async function updateAdminCommunity(
   reason: string,
 ) {
   return database.$transaction(async (transaction) => {
-    const before = requireCommunity(
-      await transaction.community.findUnique({ where: { id } }),
-    );
+    const before = await lockCommunity(transaction, id);
     if (before.status !== 'ACTIVE' || before.version !== expectedVersion)
       throw stateConflict();
+    if (
+      metadata.name !== undefined &&
+      communityNameKey(metadata.name) !== communityNameKey(before.name)
+    ) {
+      await requireFreeCommunityName(transaction, metadata.name, id);
+    }
     const changed = await transaction.community.updateMany({
       where: { id, status: 'ACTIVE', version: expectedVersion },
       data: { ...metadata, version: { increment: 1 } },
@@ -158,17 +170,17 @@ export async function changeCommunityStatus(
   reason: string,
 ) {
   return database.$transaction(async (transaction) => {
+    const owned =
+      targetStatus === 'ACTIVE' &&
+      (await transaction.community.findUnique({
+        where: { id },
+        select: { ownerId: true },
+      }));
+    // Before the community, as when the owner creates another one.
+    if (owned && owned.ownerId) await lockAccount(transaction, owned.ownerId);
     // FOR UPDATE serializes status changes with new trips, follows, posts, and
     // duplicate merges. New content takes a shared lock on the same row.
-    await transaction.$queryRaw`
-      SELECT id FROM communities WHERE id = ${id}::uuid FOR UPDATE
-    `;
-    const before = requireCommunity(
-      await transaction.community.findUnique({
-        where: { id },
-        include: adminCommunityInclude,
-      }),
-    );
+    const before = await lockCommunity(transaction, id);
     if (before.version !== expectedVersion || before.status === targetStatus)
       throw stateConflict();
     if (targetStatus === 'ACTIVE' && before.mergedIntoId) {
@@ -194,8 +206,25 @@ export async function changeCommunityStatus(
         'Merge or relocate content and followers before archiving this community.',
       );
     }
-    if (targetStatus === 'ARCHIVED') {
-      await keepDestinationNames(transaction, before);
+    if (targetStatus === 'ACTIVE') {
+      await requireFreeCommunityName(transaction, before.name, id);
+      if (before.ownerId) {
+        const active = await transaction.community.count({
+          where: { ownerId: before.ownerId, status: 'ACTIVE' },
+        });
+        if (active >= maximumOwnedCommunities) {
+          throw new AppError(
+            409,
+            'COMMUNITY_LIMIT_REACHED',
+            `The owner already runs ${maximumOwnedCommunities} communities.`,
+          );
+        }
+        // Closing it removed the owner's own follow.
+        await transaction.communityFollow.createMany({
+          data: { communityId: id, userId: before.ownerId },
+          skipDuplicates: true,
+        });
+      }
     }
     const after = await transaction.community.update({
       where: { id },
