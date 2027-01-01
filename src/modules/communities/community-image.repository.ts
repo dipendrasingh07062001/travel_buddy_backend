@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 
 import { database } from '../../database/client.js';
+import { AppError } from '../../errors/app-error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { queueAccountCleanup } from '../account-deletion/account-cleanup.js';
 import { requireFeatureAllowed } from '../moderation/restriction.repository.js';
@@ -9,6 +10,42 @@ import { postImageSelect } from './community-post.select.js';
 const unusedAfterMs = 24 * 60 * 60 * 1000;
 const batchSize = 100;
 
+// An upload takes minutes at most.
+const abandonedUploadMs = 60 * 60 * 1000;
+
+/**
+ * Notes a file before it is stored. Unless `keepUpload` takes the note away
+ * again, the account cleanup deletes the file, whatever went wrong.
+ */
+export async function expectUpload(userId: string, key: string): Promise<void> {
+  await database.$transaction(async (transaction) => {
+    await requireFeatureAllowed(transaction, userId, 'COMMUNITY_POSTING');
+    await queueAccountCleanup(
+      transaction,
+      userId,
+      [{ kind: 'PUBLIC_OBJECT', target: key }],
+      new Date(Date.now() + abandonedUploadMs),
+    );
+  });
+}
+
+/** Call it in the transaction that starts to use the stored file. */
+export async function keepUpload(
+  transaction: Prisma.TransactionClient,
+  key: string,
+): Promise<void> {
+  const noted = await transaction.accountCleanupTask.deleteMany({
+    where: { kind: 'PUBLIC_OBJECT', target: key, claimedAt: null },
+  });
+  if (noted.count !== 1) {
+    throw new AppError(
+      409,
+      'UPLOAD_EXPIRED',
+      'The upload took too long. Please try again.',
+    );
+  }
+}
+
 export function createPostImage(
   uploaderId: string,
   storageKey: string,
@@ -16,6 +53,7 @@ export function createPostImage(
 ) {
   return database.$transaction(async (transaction) => {
     await requireFeatureAllowed(transaction, uploaderId, 'COMMUNITY_POSTING');
+    await keepUpload(transaction, storageKey);
     return transaction.communityPostImage.create({
       data: {
         uploaderId,

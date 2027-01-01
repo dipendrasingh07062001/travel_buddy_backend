@@ -17,7 +17,7 @@ import { authenticateRequest } from '../auth/auth.service.js';
 import type { AuthRouteDependencies } from '../auth/auth.types.js';
 import { parseExpectedVersion } from './community-admin.service.js';
 import { requireCommunityProfile } from './community-content.service.js';
-import { createPostImage } from './community-image.repository.js';
+import { createPostImage, expectUpload } from './community-image.repository.js';
 import { postImageSchema } from './community-post.schema.js';
 import { presentCommunity, presentPostImage } from './community.presenter.js';
 import { prismaCommunityRepository } from './community.repository.js';
@@ -25,7 +25,6 @@ import { communitySchema } from './community.routes.js';
 import { requireActiveCommunity } from './community.service.js';
 import {
   closeMemberCommunity,
-  expectCoverUpload,
   requireOwnedCommunity,
   setOwnCover,
 } from './member-community.repository.js';
@@ -197,7 +196,7 @@ export async function registerMemberCommunityRoutes(
       );
       const cover = await processCommunityCover(upload.file);
       const key = `community-covers/${communityId}/${randomUUID()}.${cover.extension}`;
-      await expectCoverUpload(user.id, key);
+      await expectUpload(user.id, key);
       await store.putObject({
         bucket: 'public',
         key,
@@ -241,9 +240,7 @@ export async function registerMemberCommunityRoutes(
         await readSingleUpload(request, 'image', maximumImageBytes),
       );
       const key = `community-posts/${randomUUID()}.${photo.extension}`;
-      // Noted first: a photo that fails to store is cleaned up like any other
-      // unused one.
-      const image = await createPostImage(user.id, key, photo);
+      await expectUpload(user.id, key);
       await store.putObject({
         bucket: 'public',
         key,
@@ -251,6 +248,7 @@ export async function registerMemberCommunityRoutes(
         contentType: photo.contentType,
         cacheControl: cacheForever,
       });
+      const image = await createPostImage(user.id, key, photo);
       return reply.code(201).send({ data: presentPostImage(image) });
     },
   );

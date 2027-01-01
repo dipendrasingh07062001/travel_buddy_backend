@@ -53,3 +53,103 @@ only send typed destinations. C1-10 fixed with the community lock and a second
 read. C1-11 declined for now: a suggestion, and there are few communities; the
 comment in the code says when to move it to SQL. C1-12 fixed. Each fix that
 can be tested has a test in `member-communities.integration.ts`.
+
+## Code review, round 2
+
+Verdict: CHANGES REQUESTED
+
+Reviewed `HEAD~1..4201466` and `main...4201466`. Paths are relative to
+`src/modules/`. The concurrency findings are from transaction ordering in
+the code. I did not reproduce those interleavings against PostgreSQL.
+
+### Critical
+
+None.
+
+### Medium
+
+- C2-1 [blocking] `communities/community-admin.repository.ts:180,212-226` and
+  `communities/member-community.repository.ts:40-50`. Reactivation ignores
+  the return value of an active-only account lock. Suspend an owner with
+  four active and two archived communities. Concurrently restore the two
+  distinct names. Neither request locks the user, both count four, and
+  both commit. Lifting the suspension leaves six active communities. Lock
+  the owner by ID regardless of status for quota serialization. Keep the
+  active-account requirement for member writes. Test concurrent restores
+  for a suspended owner and require one limit conflict.
+- C2-2 [blocking] `account-deletion/account-erasure.ts:229-257` and
+  `communities/community-admin.repository.ts:183,223,268,299,329`. Erasure
+  deletes follows before clearing ownership. If it deletes the pending
+  owner's follow on an archived community while reactivation holds the
+  community lock, restoring that follow waits for erasure's uncommitted
+  delete. Erasure then waits for the same community. PostgreSQL aborts one
+  transaction. A merge can likewise hold the owned community and wait
+  for a post or follow held by erasure. Lock owned communities in ID order
+  before touching trips, posts or follows during erasure, consistent with
+  merge. Test erasure against restore and merge.
+- C2-3 [blocking] `communities/member-community.routes.ts:246-253`,
+  `data-export/data-export.repository.ts:220-237` and
+  `communities/community-content.repository.ts:92-95`. A failed storage
+  PUT leaves a normal, attachable photo row. The uploader can retrieve its
+  ID from `POST /me/data-export` and submit it as the only content of a
+  post. That post succeeds with a broken image and the row no longer
+  qualifies for unused-upload cleanup. Reserve the cleanup key first as
+  for covers, then create the attachable row and retire the reservation
+  atomically after storage succeeds, or require a confirmed upload state
+  for attachment and export. Test a failed PUT followed by export and
+  photo-only posting.
+- C2-4 [blocking] `profiles/profile-activity.presenter.ts:12-14`. For an
+  untitled story, two five-digit groups separated by a newline pass the
+  raw text check. Collapsing whitespace turns them into a mobile number
+  that the same check would hide. Both profile post and comment lists
+  publish this new heading. Keep the full-body check and apply publicText
+  again to the final collapsed, truncated heading. Test both lists.
+
+### Minor
+
+- C2-5 [suggestion] `communities/member-community.repository.ts:139-156`.
+  Letter-only suffixes solve the phone case but can complete an identity
+  pattern. With the base slug already taken, "Passport 1234" produces
+  `passport-1234-abcdef` for a sample ending. The privacy helper accepts
+  the base and rejects the result. Check every final candidate, including
+  retries, and use a neutral random slug if flagged.
+
+### Round 1 verification
+
+- C1-1, C1-2, C1-4, C1-5, C1-7 and C1-10 addressed. Verified the source
+  community lock, cover authorization recheck, ordered attachment, report
+  lock, two-way viewer filters and comment placement recheck. The cover
+  setter must remove an unclaimed task before publishing the key.
+- C1-3 partially addressed. Name checks and follow restoration are present.
+  See C2-1 and C2-2. C1-6 now tracks uploads and replaced covers, with the
+  failed-photo issue in C2-3. C1-8 fixes the original phone example, with
+  a remaining suffix case in C2-5.
+- C1-9 addressed by preserving trip linkage and the existing archived
+  destination rule. C1-11 declined by the owner. C1-12 addressed in the
+  README and migration.
+
+### Checks
+
+Node 24.24.0 through the supplied Git Bash wrapper, using only the designated
+throwaway database. Terminal output only, no log files created under the
+single-file write instruction.
+
+- `npm run lint` and `npm run typecheck` passed.
+- `npm test` passed 611/611 across 38 files.
+- `npm run test:integration -- test/member-communities.integration.ts`
+  passed 23/23. The file does not exercise account erasure.
+- `git diff --check main...HEAD` passed.
+- A read-only Node probe of `containsSensitivePublicText` confirmed both
+  transformations in C2-4 and C2-5 returned false before and true after.
+- I did not rerun the full integration suite or main. The Builder reported
+  565/566 on the branch and 542/543 on main, both with the notifications
+  ordering failure. Other CI steps were outside this round's requested checks.
+
+Builder reply: C2-1 fixed: the account is locked whatever its status; only
+member writes also need it active. C2-2 fixed: erasure locks the account, then
+its communities in id order, before anything else, as reactivate and merge do.
+C2-3 fixed: photos use the covers' reservation, and their row is made only after
+the file is stored. C2-4 fixed: the finished heading is checked again. C2-5
+fixed: every address with an ending is checked too. All have tests in
+`member-communities.integration.ts`; the erasure test runs both at once but
+cannot force one exact order, and erasure against a merge has no test.

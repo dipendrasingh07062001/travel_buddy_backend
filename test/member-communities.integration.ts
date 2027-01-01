@@ -8,6 +8,7 @@ import type * as EnvModule from '../src/config/env.js';
 import { database } from '../src/database/client.js';
 import { Prisma } from '../src/generated/prisma/client.js';
 import type { AuthenticatedUser } from '../src/modules/auth/auth.types.js';
+import { processAccountErasures } from '../src/modules/account-deletion/account-erasure.js';
 import { createAccountDataExport } from '../src/modules/data-export/data-export.repository.js';
 import { removeUnusedPostImages } from '../src/modules/communities/community-image.repository.js';
 import type {
@@ -27,6 +28,7 @@ const people = {
   guestlike: randomUUID(),
   busy: randomUUID(),
   racer: randomUUID(),
+  leaver: randomUUID(),
   admin: randomUUID(),
 };
 type Person = keyof typeof people;
@@ -228,6 +230,9 @@ afterAll(async () => {
   await database.accountRestriction.deleteMany({
     where: { userId: { in: ids } },
   });
+  await database.accountDataRequest.deleteMany({
+    where: { userId: { in: ids } },
+  });
   await database.communityPost.deleteMany({ where: inside });
   await database.communityAdminAction.deleteMany({
     where: { actorId: { in: ids } },
@@ -339,6 +344,15 @@ describe('creating and running a community', () => {
   it('does not put a phone number in the address', async () => {
     const { data } = await create('guestlike', `Hills ${run}x 98765/43210`);
     expect(data.slug).toMatch(/^community/);
+    // Nor an identity number, which the random ending could complete.
+    const name = (signs: string) => `${run} Passport ${signs} 1234`;
+    const first = (await create('guestlike', name('.'))).data;
+    expect(first.slug).toBe(`${run}-passport-1234`);
+    const second = (await create('guestlike', name('!'))).data;
+    expect(second.slug).toMatch(/^community-[a-z]{6}$/);
+    for (const { id } of [data, first, second]) {
+      await call('DELETE', `/communities/${id}`, 'guestlike');
+    }
   });
 
   it('takes a cover from the owner and deletes the one it replaces', async () => {
@@ -543,6 +557,33 @@ describe('joining and posting stories', () => {
         where: { kind: 'PUBLIC_OBJECT', target: key },
       }),
     ).toBe(1);
+  });
+
+  it('keeps nothing of a photo that could not be stored', async () => {
+    const mine = { where: { uploaderId: people.member } };
+    const before = await database.communityPostImage.count(mine);
+    whileStoring = () => Promise.reject(new Error('Storage is down.'));
+    const failed = await upload('POST', '/community-images', 'member', photo);
+    expect(failed.status).toBe(500);
+    expect(await database.communityPostImage.count(mine)).toBe(before);
+    expect(await cleanups([...objects.keys()].at(-1)!)).toHaveLength(1);
+  });
+
+  it('hides a number that two lines of a story make together', async () => {
+    const { id } = (
+      await call('POST', `/communities/${community.id}/posts`, 'member', {
+        body: '98765\n43210',
+      })
+    ).data;
+    await call('POST', `/community-posts/${id}/comments`, 'member', {
+      body: 'My own comment',
+    });
+    const user = `/users/${people.member}`;
+    const posts = await call('GET', `${user}/community-posts`);
+    const comments = await call('GET', `${user}/community-comments`);
+    expect(posts.data[0].title).toBe('[Hidden for privacy]');
+    expect(comments.data[0].post.title).toBe('[Hidden for privacy]');
+    await call('DELETE', `/community-posts/${id}`, 'member');
   });
 
   it('deletes a photo that was never posted, after a day', async () => {
@@ -792,6 +833,72 @@ describe('staff', () => {
     await call('DELETE', `/communities/${old!.id}`, 'busy');
     expect((await create('busy', `Busy again ${run}`)).status).toBe(201);
     expect((await reactivate(old!.id)).code).toBe('COMMUNITY_LIMIT_REACHED');
+
+    // One place left for two, while the owner is suspended.
+    await database.community.update({
+      where: {
+        slug: (
+          await database.community.findFirstOrThrow({
+            where: { ownerId: people.busy, name: `Busy again ${run}` },
+          })
+        ).slug,
+      },
+      data: { status: 'ARCHIVED', version: 2 },
+    });
+    await database.user.update({
+      where: { id: people.busy },
+      data: { status: 'SUSPENDED' },
+    });
+    const closedOnes = await database.community.findMany({
+      where: { ownerId: people.busy, status: 'ARCHIVED' },
+    });
+    expect(closedOnes).toHaveLength(2);
+    const both = await Promise.all(closedOnes.map(({ id }) => reactivate(id)));
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 409]);
+  });
+
+  it('can bring one back while its owner is being erased', async () => {
+    const mine = (await create('leaver', `Left Behind ${run}`)).data;
+    await database.communityPost.create({
+      data: {
+        communityId: mine.id,
+        authorId: people.leaver,
+        title: '',
+        body: 'Mine',
+        type: 'DISCUSSION',
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
+    });
+    await database.community.update({
+      where: { id: mine.id },
+      data: { status: 'ARCHIVED', version: 2 },
+    });
+    await database.user.update({
+      where: { id: people.leaver },
+      data: { status: 'PENDING_DELETION', statusBeforeDeletion: 'ACTIVE' },
+    });
+    await database.accountDataRequest.create({
+      data: {
+        userId: people.leaver,
+        type: 'ACCOUNT_DELETION',
+        scheduledFor: new Date(Date.now() - 1000),
+      },
+    });
+    const [, back] = await Promise.all([
+      processAccountErasures({ storage, logger }),
+      call('POST', `/admin/communities/${mine.id}/reactivate`, 'admin', {
+        expectedVersion: 2,
+        reason: 'The members asked for it.',
+      }),
+    ]);
+    expect(back.status).toBe(200);
+    expect(
+      await database.user.findUniqueOrThrow({
+        where: { id: people.leaver },
+        select: { status: true, ownedCommunities: true },
+      }),
+    ).toEqual({ status: 'DELETED', ownedCommunities: [] });
   });
 
   it('can keep an account from creating communities and adding photos', async () => {

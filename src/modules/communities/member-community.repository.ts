@@ -6,6 +6,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { requireFeatureAllowed } from '../moderation/restriction.repository.js';
 import { containsSensitivePublicText } from '../../privacy/public-text.js';
 import { queueAccountCleanup } from '../account-deletion/account-cleanup.js';
+import { keepUpload } from './community-image.repository.js';
 import {
   communityNameKey,
   requireFreeCommunityName,
@@ -36,17 +37,16 @@ function slugBase(name: string): string {
 }
 
 // Suspensions, restrictions and deletions of an account lock the same row, so
-// none of them slips in between. Locked before any community.
+// none of them slips in between. Locked before any community. Answers whether
+// the account is active.
 export async function lockAccount(
   transaction: Prisma.TransactionClient,
   userId: string,
 ): Promise<boolean> {
-  const rows = await transaction.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM users
-    WHERE id = ${userId}::uuid AND status = 'ACTIVE' AND deleted_at IS NULL
-    FOR NO KEY UPDATE
+  const [account] = await transaction.$queryRaw<Array<{ status: string }>>`
+    SELECT status FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
   `;
-  return rows.length === 1;
+  return account?.status === 'ACTIVE';
 }
 
 async function requireAccount(
@@ -137,12 +137,16 @@ export async function createMemberCommunity(
   details: MemberCommunityDetails,
 ): Promise<string> {
   const name = slugBase(details.name);
-  // Turning signs into hyphens can make a harmless name read like a phone
+  // Hyphens and endings can make a harmless name read like a phone or identity
   // number, and the address stays after a rename.
   const base = containsSensitivePublicText(name) ? 'community' : name;
-  // Letters only, so they cannot complete a number in the name either.
-  const withEnding = () =>
-    `${base}-${Array.from(randomBytes(6), (byte) => String.fromCharCode(97 + (byte % 26))).join('')}`;
+  const withEnding = () => {
+    const ending = Array.from(randomBytes(6), (byte) =>
+      String.fromCharCode(97 + (byte % 26)),
+    ).join('');
+    const slug = `${base}-${ending}`;
+    return containsSensitivePublicText(slug) ? `community-${ending}` : slug;
+  };
   const isTaken =
     reservedSlugs.has(base) ||
     (await database.community.count({ where: { slug: base } })) > 0;
@@ -213,27 +217,6 @@ export async function requireOwnedCommunity(
   });
 }
 
-// An upload takes minutes at most.
-const abandonedUploadMs = 60 * 60 * 1000;
-
-/**
- * Notes a cover before it is stored. Unless `setOwnCover` uses it, the
- * account cleanup deletes the file, whatever went wrong in between.
- */
-export async function expectCoverUpload(
-  ownerId: string,
-  key: string,
-): Promise<void> {
-  await database.$transaction((transaction) =>
-    queueAccountCleanup(
-      transaction,
-      ownerId,
-      [{ kind: 'PUBLIC_OBJECT', target: key }],
-      new Date(Date.now() + abandonedUploadMs),
-    ),
-  );
-}
-
 export function setOwnCover(
   ownerId: string,
   id: string,
@@ -246,10 +229,7 @@ export function setOwnCover(
     await requireFeatureAllowed(transaction, ownerId, 'COMMUNITY_POSTING');
     const before = await lockOwned(transaction, ownerId, id);
     if (before.version !== expectedVersion) throw versionConflict();
-    const kept = await transaction.accountCleanupTask.deleteMany({
-      where: { kind: 'PUBLIC_OBJECT', target: key, claimedAt: null },
-    });
-    if (kept.count !== 1) throw versionConflict();
+    await keepUpload(transaction, key);
     await transaction.community.update({
       where: { id },
       data: { coverImageStorageKey: key, version: { increment: 1 } },
