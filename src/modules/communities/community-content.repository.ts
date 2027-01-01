@@ -1,23 +1,21 @@
 import { database } from '../../database/client.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { requireFeatureAllowed } from '../moderation/restriction.repository.js';
+import { notifyAffectedUser } from '../moderation/moderation-shared.js';
+import { AppError } from '../../errors/app-error.js';
 import { lockActiveCommunity } from './community-lock.js';
-import type { CommunityContentRepository } from './community-content.types.js';
+import { requireCommunityMember } from './community-membership.js';
+import {
+  communityPostSelect,
+  visibleAuthor,
+  visibleComment,
+} from './community-post.select.js';
+import {
+  emptyPostBody,
+  type CommunityContentRepository,
+} from './community-content.types.js';
 
 const authorSelect = { id: true, displayName: true } as const;
-
-const postSelect = {
-  id: true,
-  communityId: true,
-  type: true,
-  title: true,
-  body: true,
-  publishedAt: true,
-  editedAt: true,
-  createdAt: true,
-  updatedAt: true,
-  author: { select: authorSelect },
-} satisfies Prisma.CommunityPostSelect;
 
 const commentSelect = {
   id: true,
@@ -30,21 +28,6 @@ const commentSelect = {
   author: { select: authorSelect },
 } satisfies Prisma.CommunityCommentSelect;
 
-function visibleAuthor(viewerId?: string): Prisma.UserWhereInput {
-  return {
-    status: 'ACTIVE',
-    deletedAt: null,
-    OR: [
-      { profile: null },
-      { profile: { communityActivityVisibility: 'PUBLIC' } },
-    ],
-    ...(viewerId && {
-      blocksCreated: { none: { blockedId: viewerId } },
-      blocksReceived: { none: { blockerId: viewerId } },
-    }),
-  };
-}
-
 function publicPostWhere(
   postId: string,
   viewerId?: string,
@@ -56,6 +39,14 @@ function publicPostWhere(
     community: { status: 'ACTIVE' },
     author: visibleAuthor(viewerId),
   };
+}
+
+// The author, or the owner of the community it is in.
+function authorOrOwner(userId: string): Prisma.CommunityPostWhereInput[] {
+  return [
+    { authorId: userId },
+    { community: { status: 'ACTIVE', ownerId: userId } },
+  ];
 }
 
 function withPublishedAt<T extends { publishedAt: Date | null }>(
@@ -75,7 +66,12 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
       );
       if (!(await lockActiveCommunity(transaction, input.communityId)))
         return null;
-      const post = await transaction.communityPost.create({
+      await requireCommunityMember(
+        transaction,
+        input.authorId,
+        input.communityId,
+      );
+      const { id } = await transaction.communityPost.create({
         data: {
           communityId: input.communityId,
           authorId: input.authorId,
@@ -85,16 +81,35 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
           status: 'PUBLISHED',
           publishedAt: input.now,
         },
-        select: postSelect,
+        select: { id: true },
       });
-      return withPublishedAt(post);
+      for (const [position, imageId] of input.imageIds.entries()) {
+        // Only the author's own photo that no other post uses.
+        const attached = await transaction.communityPostImage.updateMany({
+          where: { id: imageId, uploaderId: input.authorId, postId: null },
+          data: { postId: id, position },
+        });
+        if (attached.count !== 1) {
+          throw new AppError(
+            400,
+            'INVALID_POST_IMAGES',
+            'A photo is no longer available. Remove it and add it again.',
+          );
+        }
+      }
+      return withPublishedAt(
+        await transaction.communityPost.findUniqueOrThrow({
+          where: { id },
+          select: communityPostSelect(input.authorId),
+        }),
+      );
     });
   },
 
   async findPublicPost(postId, viewerId) {
     const post = await database.communityPost.findFirst({
       where: publicPostWhere(postId, viewerId),
-      select: postSelect,
+      select: communityPostSelect(viewerId),
     });
     return withPublishedAt(post);
   },
@@ -114,29 +129,77 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
           status: 'PUBLISHED',
           removedAt: null,
         },
-        select: { id: true },
+        select: { _count: { select: { images: true } } },
       });
       if (!current) return null;
+      if (input.body === '' && current._count.images === 0) {
+        throw emptyPostBody();
+      }
       const post = await transaction.communityPost.update({
         where: { id: input.postId },
         data: {
           ...(input.type && { type: input.type }),
-          ...(input.title && { title: input.title }),
-          ...(input.body && { body: input.body }),
+          ...(input.title !== undefined && { title: input.title }),
+          ...(input.body !== undefined && { body: input.body }),
           editedAt: input.now,
         },
-        select: postSelect,
+        select: communityPostSelect(input.authorId),
       });
       return withPublishedAt(post);
     });
   },
 
-  async removeOwnPost(postId, authorId, now) {
-    const result = await database.communityPost.updateMany({
-      where: { id: postId, authorId, status: 'PUBLISHED', removedAt: null },
-      data: { status: 'REMOVED', removedAt: now },
+  removePost(postId, userId, now) {
+    return database.$transaction(async (transaction) => {
+      const post = await transaction.communityPost.findFirst({
+        where: { id: postId, OR: authorOrOwner(userId) },
+        select: { authorId: true },
+      });
+      if (!post) return false;
+      const result = await transaction.communityPost.updateMany({
+        where: { id: postId, status: 'PUBLISHED', removedAt: null },
+        data: { status: 'REMOVED', removedAt: now },
+      });
+      if (result.count !== 1) return false;
+      if (post.authorId !== userId) {
+        await notifyAffectedUser(
+          transaction,
+          {
+            type: 'COMMUNITY_POST_REMOVED',
+            recipientId: post.authorId,
+            sourceId: postId,
+            eventKey: `community-post:${postId}:owner-removed`,
+          },
+          now,
+        );
+      }
+      return true;
     });
-    return result.count === 1;
+  },
+
+  setHelpful(postId, userId, helpful) {
+    return database.$transaction(async (transaction) => {
+      const post = await transaction.communityPost.findFirst({
+        where: publicPostWhere(postId, userId),
+        select: { authorId: true },
+      });
+      if (!post) return null;
+      if (post.authorId === userId) return 'OWN_POST';
+      if (helpful) {
+        // Insert-or-ignore, so a double tap counts once.
+        await transaction.communityPostHelpful.createMany({
+          data: { postId, userId },
+          skipDuplicates: true,
+        });
+      } else {
+        await transaction.communityPostHelpful.deleteMany({
+          where: { postId, userId },
+        });
+      }
+      return transaction.communityPostHelpful.count({
+        where: { postId, user: { status: 'ACTIVE', deletedAt: null } },
+      });
+    });
   },
 
   async listComments(postId, query) {
@@ -149,9 +212,7 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
     }
     const where: Prisma.CommunityCommentWhereInput = {
       postId,
-      status: { in: ['ACTIVE', 'EDITED'] },
-      removedAt: null,
-      author: visibleAuthor(query.viewerId),
+      ...visibleComment(query.viewerId),
     };
     const [comments, totalItems] = await database.$transaction([
       database.communityComment.findMany({
@@ -169,13 +230,12 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
   createComment(postId, authorId, body) {
     return database.$transaction(async (transaction) => {
       await requireFeatureAllowed(transaction, authorId, 'COMMUNITY_POSTING');
-      if (
-        (await transaction.communityPost.count({
-          where: publicPostWhere(postId, authorId),
-        })) !== 1
-      ) {
-        return null;
-      }
+      const post = await transaction.communityPost.findFirst({
+        where: publicPostWhere(postId, authorId),
+        select: { communityId: true },
+      });
+      if (!post) return null;
+      await requireCommunityMember(transaction, authorId, post.communityId);
       return transaction.communityComment.create({
         data: { postId, authorId, body },
         select: commentSelect,
@@ -210,16 +270,41 @@ export const prismaCommunityContentRepository: CommunityContentRepository = {
     });
   },
 
-  async removeOwnComment(commentId, authorId, now) {
-    const result = await database.communityComment.updateMany({
-      where: {
-        id: commentId,
-        authorId,
-        status: { in: ['ACTIVE', 'EDITED'] },
-        removedAt: null,
-      },
-      data: { status: 'REMOVED', removedAt: now },
+  removeComment(commentId, userId, now) {
+    return database.$transaction(async (transaction) => {
+      const comment = await transaction.communityComment.findFirst({
+        where: {
+          id: commentId,
+          OR: [
+            { authorId: userId },
+            { post: { community: { status: 'ACTIVE', ownerId: userId } } },
+          ],
+        },
+        select: { authorId: true },
+      });
+      if (!comment) return false;
+      const result = await transaction.communityComment.updateMany({
+        where: {
+          id: commentId,
+          status: { in: ['ACTIVE', 'EDITED'] },
+          removedAt: null,
+        },
+        data: { status: 'REMOVED', removedAt: now },
+      });
+      if (result.count !== 1) return false;
+      if (comment.authorId !== userId) {
+        await notifyAffectedUser(
+          transaction,
+          {
+            type: 'COMMUNITY_COMMENT_REMOVED',
+            recipientId: comment.authorId,
+            sourceId: commentId,
+            eventKey: `community-comment:${commentId}:owner-removed`,
+          },
+          now,
+        );
+      }
+      return true;
     });
-    return result.count === 1;
   },
 };

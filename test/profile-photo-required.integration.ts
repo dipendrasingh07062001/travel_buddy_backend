@@ -107,6 +107,9 @@ beforeAll(async () => {
       name: 'Photo Requirement Destination',
     },
   });
+  await database.communityFollow.createMany({
+    data: Object.values(ids).map((userId) => ({ communityId, userId })),
+  });
   await database.trip.createMany({
     data: [
       trip(draftTripId, ids.traveller, 'DRAFT'),

@@ -29,12 +29,35 @@ export function presentCommunity(community: CommunitySummaryRecord) {
     region: publicText(community.region),
     countryCode: community.countryCode.trim(),
     description: publicText(community.description),
+    rules: publicText(community.rules),
     coverImageUrl: publicObjectUrl(community.coverImageStorageKey),
+    version: community.version,
+    owner:
+      community.owner?.status === 'ACTIVE'
+        ? {
+            id: community.owner.id,
+            displayName: publicText(community.owner.displayName),
+          }
+        : null,
     activity: {
       followers: community.followerCount,
       upcomingTrips: community.upcomingTripCount,
       posts: community.postCount,
     },
+  };
+}
+
+export function presentPostImage(image: {
+  id: string;
+  storageKey: string;
+  width: number;
+  height: number;
+}) {
+  return {
+    id: image.id,
+    url: publicObjectUrl(image.storageKey),
+    width: image.width,
+    height: image.height,
   };
 }
 
@@ -45,11 +68,16 @@ export function presentCommunityPost(post: CommunityPostRecord) {
     type: post.type,
     title: publicText(post.title),
     body: publicText(post.body),
+    images: post.images.map(presentPostImage),
     author: {
       id: post.author.id,
       displayName: publicText(post.author.displayName),
     },
+    commentCount: post._count.comments,
+    helpfulCount: post._count.helpful,
+    viewerHelpful: post.helpful.length > 0,
     publishedAt: post.publishedAt.toISOString(),
+    editedAt: post.editedAt?.toISOString() ?? null,
     createdAt: post.createdAt.toISOString(),
     updatedAt: post.updatedAt.toISOString(),
   };

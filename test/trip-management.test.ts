@@ -66,6 +66,7 @@ const manali = {
   name: 'Manali',
   region: 'Himachal Pradesh',
   countryCode: 'IN',
+  status: 'ACTIVE' as const,
 };
 const riders = {
   ...manali,

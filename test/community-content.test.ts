@@ -10,9 +10,9 @@ import type {
 } from '../src/modules/auth/auth.types.js';
 import type {
   CommunityCommentRecord,
-  CommunityContentPostRecord,
   CommunityContentRepository,
 } from '../src/modules/communities/community-content.types.js';
+import type { CommunityPostRecord } from '../src/modules/communities/community.types.js';
 
 const authorId = 'a2000000-0000-4000-8000-000000000001';
 const outsiderId = 'a2000000-0000-4000-8000-000000000002';
@@ -68,13 +68,13 @@ const authRepository: AuthRepository = {
   },
 };
 
-const posts = new Map<string, CommunityContentPostRecord>();
+const posts = new Map<string, CommunityPostRecord>();
 const comments = new Map<string, CommunityCommentRecord>();
 
 const repository: CommunityContentRepository = {
   async createPost(input) {
     if (input.communityId !== communityId) return null;
-    const post: CommunityContentPostRecord = {
+    const post: CommunityPostRecord = {
       id: randomUUID(),
       communityId: input.communityId,
       type: input.type,
@@ -84,6 +84,16 @@ const repository: CommunityContentRepository = {
         id: input.authorId,
         displayName: users['author-token']!.displayName,
       },
+      community: {
+        id: communityId,
+        slug: 'manali',
+        name: 'Manali',
+        region: null,
+        countryCode: 'IN',
+      },
+      images: [],
+      helpful: [],
+      _count: { comments: 0, helpful: 0 },
       publishedAt: input.now,
       editedAt: null,
       createdAt: input.now,
@@ -109,7 +119,13 @@ const repository: CommunityContentRepository = {
     posts.set(post.id, updated);
     return updated;
   },
-  async removeOwnPost(postId, id) {
+  async setHelpful(postId, id, helpful) {
+    const post = posts.get(postId);
+    if (!post) return null;
+    if (post.author.id === id) return 'OWN_POST';
+    return helpful ? 1 : 0;
+  },
+  async removePost(postId, id) {
     const post = posts.get(postId);
     return Boolean(post && post.author.id === id && posts.delete(postId));
   },
@@ -155,7 +171,7 @@ const repository: CommunityContentRepository = {
     comments.set(comment.id, updated);
     return updated;
   },
-  async removeOwnComment(commentId, id) {
+  async removeComment(commentId, id) {
     const comment = comments.get(commentId);
     return Boolean(
       comment && comment.author.id === id && comments.delete(commentId),

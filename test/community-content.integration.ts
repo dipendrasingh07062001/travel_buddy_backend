@@ -87,6 +87,9 @@ beforeAll(async () => {
       region: 'Himachal Pradesh',
     },
   });
+  await database.communityFollow.createMany({
+    data: [authorId, memberId].map((userId) => ({ communityId, userId })),
+  });
   await app.ready();
 });
 

@@ -40,7 +40,10 @@ const community: CommunitySummaryRecord = {
   region: 'Himachal Pradesh',
   countryCode: 'IN',
   description: 'Mountain trips and destination discussions.',
+  rules: null,
   coverImageStorageKey: null,
+  version: 1,
+  owner: null,
   followerCount: 2,
   upcomingTripCount: 1,
   postCount: 1,
@@ -60,6 +63,10 @@ const post: CommunityPostRecord = {
     region: 'Himachal Pradesh',
     countryCode: 'IN',
   },
+  images: [],
+  helpful: [],
+  _count: { comments: 0, helpful: 0 },
+  editedAt: null,
   publishedAt: new Date('2026-09-20T08:00:00.000Z'),
   createdAt: new Date('2026-09-20T07:00:00.000Z'),
   updatedAt: new Date('2026-09-20T08:00:00.000Z'),
@@ -99,6 +106,7 @@ const publicTrip: PublicTripRecord = {
     name: 'Manali',
     region: 'Himachal Pradesh',
     countryCode: 'IN',
+    status: 'ACTIVE',
   },
 };
 
@@ -169,6 +177,9 @@ const communityRepository: CommunityRepository = {
   async unfollow(id, idOfCommunity) {
     if (idOfCommunity === archivedCommunityId) return null;
     return follows.delete(`${idOfCommunity}:${id}`);
+  },
+  async isFollowing(id, idOfCommunity) {
+    return follows.has(`${idOfCommunity}:${id}`);
   },
   async listFollowed(id) {
     const matching = [...follows.values()].filter((item) => item.userId === id);

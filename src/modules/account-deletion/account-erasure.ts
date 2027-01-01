@@ -1,3 +1,4 @@
+import { removeUnusedPostImages } from '../communities/community-image.repository.js';
 import { database } from '../../database/client.js';
 import {
   processAccountCleanupBatch,
@@ -248,6 +249,12 @@ async function eraseAccount(
       await tx.tripAlertSubscription.deleteMany({ where: { userId } });
       await tx.notification.deleteMany({ where: { recipientId: userId } });
       await tx.communityFollow.deleteMany({ where: { userId } });
+      await tx.communityPostHelpful.deleteMany({ where: { userId } });
+      // The community belongs to everyone who joined it, so it stays.
+      await tx.community.updateMany({
+        where: { ownerId: userId },
+        data: { ownerId: null },
+      });
       await tx.userBlock.deleteMany({
         where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
       });
@@ -394,6 +401,11 @@ export async function processAccountErasures(
         'Purging moderation records failed',
       );
     }
+  }
+  try {
+    await removeUnusedPostImages(options.logger, now);
+  } catch (error) {
+    options.logger.error({ err: error }, 'Removing unused photos failed');
   }
   result.cleanup = await processAccountCleanupBatch(options);
   return result;

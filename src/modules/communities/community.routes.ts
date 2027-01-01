@@ -7,7 +7,6 @@ import {
 } from '../auth/auth.service.js';
 import type { AuthRouteDependencies } from '../auth/auth.types.js';
 import { publicTripSchema } from '../trips/trip.routes.js';
-import { communityDestinationSchema } from '../trips/trip-destination.js';
 import { presentTrip } from '../trips/trip.presenter.js';
 import { prismaTripRepository } from '../trips/trip.repository.js';
 import type { ListTripsQuery } from '../trips/trip.types.js';
@@ -22,6 +21,11 @@ import {
   presentFollowedCommunity,
   presentRecentCommunityPost,
 } from './community.presenter.js';
+import {
+  communityPostSchema,
+  postTypes,
+  recentCommunityPostSchema,
+} from './community-post.schema.js';
 import { prismaCommunityRepository } from './community.repository.js';
 import {
   followCommunity,
@@ -70,7 +74,6 @@ interface RecentPostListQuery extends CommunityPostListQuery {
 
 type CommunityTripListQuery = Omit<ListTripsQuery, 'destination' | 'community'>;
 
-const postTypes = ['DISCUSSION', 'QUESTION', 'EXPERIENCE'] as const;
 const paginationQuerySchema = {
   page: { type: 'integer', minimum: 1, default: 1 },
   pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
@@ -87,7 +90,7 @@ const paginationSchema = {
   },
 } as const;
 
-const communitySchema = {
+export const communitySchema = {
   type: 'object',
   required: [
     'id',
@@ -96,7 +99,10 @@ const communitySchema = {
     'region',
     'countryCode',
     'description',
+    'rules',
     'coverImageUrl',
+    'version',
+    'owner',
     'activity',
   ],
   properties: {
@@ -106,7 +112,23 @@ const communitySchema = {
     region: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     countryCode: { type: 'string' },
     description: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    rules: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     coverImageUrl: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    version: { type: 'integer' },
+    owner: {
+      description: 'The member who runs it; null for the ones staff made.',
+      anyOf: [
+        {
+          type: 'object',
+          required: ['id', 'displayName'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            displayName: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          },
+        },
+        { type: 'null' },
+      ],
+    },
     activity: {
       type: 'object',
       required: ['followers', 'upcomingTrips', 'posts'],
@@ -119,45 +141,25 @@ const communitySchema = {
   },
 } as const;
 
-const communityPostSchema = {
-  type: 'object',
-  required: [
-    'id',
-    'communityId',
-    'type',
-    'title',
-    'body',
-    'author',
-    'publishedAt',
-    'createdAt',
-    'updatedAt',
-  ],
+const communityDetailSchema = {
+  ...communitySchema,
+  required: [...communitySchema.required, 'viewer'],
   properties: {
-    id: { type: 'string', format: 'uuid' },
-    communityId: { type: 'string', format: 'uuid' },
-    type: { type: 'string', enum: postTypes },
-    title: { type: 'string' },
-    body: { type: 'string' },
-    author: {
-      type: 'object',
-      required: ['id', 'displayName'],
-      properties: {
-        id: { type: 'string', format: 'uuid' },
-        displayName: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-      },
+    ...communitySchema.properties,
+    viewer: {
+      description: 'What the signed-in viewer is here; null for a guest.',
+      anyOf: [
+        {
+          type: 'object',
+          required: ['joined', 'isOwner'],
+          properties: {
+            joined: { type: 'boolean' },
+            isOwner: { type: 'boolean' },
+          },
+        },
+        { type: 'null' },
+      ],
     },
-    publishedAt: { type: 'string', format: 'date-time' },
-    createdAt: { type: 'string', format: 'date-time' },
-    updatedAt: { type: 'string', format: 'date-time' },
-  },
-} as const;
-
-const recentCommunityPostSchema = {
-  ...communityPostSchema,
-  required: [...communityPostSchema.required, 'community'],
-  properties: {
-    ...communityPostSchema.properties,
-    community: communityDestinationSchema,
   },
 } as const;
 
@@ -261,16 +263,29 @@ export async function registerCommunityRoutes(
           200: {
             type: 'object',
             required: ['data'],
-            properties: { data: communitySchema },
+            properties: { data: communityDetailSchema },
           },
         },
       },
     },
-    async (request) => ({
-      data: presentCommunity(
-        await requireActiveCommunity(request.params.slug, repository),
-      ),
-    }),
+    async (request) => {
+      const viewer = await authenticateRequestIfPresent(request, auth);
+      const community = await requireActiveCommunity(
+        request.params.slug,
+        repository,
+      );
+      return {
+        data: {
+          ...presentCommunity(community),
+          viewer: viewer
+            ? {
+                joined: await repository.isFollowing(viewer.id, community.id),
+                isOwner: community.owner?.id === viewer.id,
+              }
+            : null,
+        },
+      };
+    },
   );
 
   app.get<{

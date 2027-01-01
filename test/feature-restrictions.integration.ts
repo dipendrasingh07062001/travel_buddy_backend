@@ -129,6 +129,9 @@ beforeAll(async () => {
       name: 'Restriction Test Destination',
     },
   });
+  await database.communityFollow.createMany({
+    data: Object.values(ids).map((userId) => ({ communityId, userId })),
+  });
   // The target is a member of roomTripId, not of openTripId, and owns a draft.
   await database.trip.createMany({
     data: [

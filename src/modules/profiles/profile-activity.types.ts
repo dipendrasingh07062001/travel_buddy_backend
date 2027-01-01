@@ -26,6 +26,7 @@ export const profilePostSelect = {
   id: true,
   type: true,
   title: true,
+  body: true,
   publishedAt: true,
   community: { select: activityCommunitySelect },
 } satisfies Prisma.CommunityPostSelect;
@@ -38,6 +39,7 @@ export const profileCommentSelect = {
     select: {
       id: true,
       title: true,
+      body: true,
       community: { select: activityCommunitySelect },
     },
   },

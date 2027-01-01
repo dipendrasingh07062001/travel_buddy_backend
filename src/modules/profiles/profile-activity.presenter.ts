@@ -7,6 +7,13 @@ import type {
   ProfileCommentActivity,
 } from './profile-activity.types.js';
 
+// A story has no title: these lists show how it begins. The whole text is
+// checked, so cutting it cannot let half of a hidden number through.
+function postHeading({ title, body }: { title: string; body: string }) {
+  if (title) return publicText(title);
+  return publicText(body).replace(/\s+/g, ' ').slice(0, 80) || 'Photo';
+}
+
 export function presentProfileTrip(trip: ProfileTripActivity) {
   return {
     id: trip.id,
@@ -25,7 +32,7 @@ export function presentProfilePost(post: ProfilePostActivity) {
   return {
     id: post.id,
     type: post.type,
-    title: publicText(post.title),
+    title: postHeading(post),
     community: presentPublicDestination(post.community),
     publishedAt: post.publishedAt?.toISOString() ?? null,
   };
@@ -33,7 +40,7 @@ export function presentProfilePost(post: ProfilePostActivity) {
 export function presentProfileComment(comment: ProfileCommentActivity) {
   return {
     id: comment.id,
-    post: { id: comment.post.id, title: publicText(comment.post.title) },
+    post: { id: comment.post.id, title: postHeading(comment.post) },
     community: presentPublicDestination(comment.post.community),
     createdAt: comment.createdAt.toISOString(),
     editedAt: comment.editedAt?.toISOString() ?? null,

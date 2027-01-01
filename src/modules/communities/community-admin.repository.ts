@@ -1,6 +1,7 @@
 import { database } from '../../database/client.js';
 import { AppError } from '../../errors/app-error.js';
 import { Prisma, type CommunityStatus } from '../../generated/prisma/client.js';
+import { keepDestinationNames } from './community-lock.js';
 
 export interface CommunityMetadata {
   name: string;
@@ -177,8 +178,11 @@ export async function changeCommunityStatus(
         'A merged community cannot be reactivated.',
       );
     }
+    // A community a member made can be taken down with everything in it:
+    // merging spam into another community is no answer.
     if (
       targetStatus === 'ARCHIVED' &&
+      !before.memberCreated &&
       (before._count.trips > 0 ||
         before._count.posts > 0 ||
         before._count.followers > 0 ||
@@ -189,6 +193,9 @@ export async function changeCommunityStatus(
         'COMMUNITY_NOT_EMPTY',
         'Merge or relocate content and followers before archiving this community.',
       );
+    }
+    if (targetStatus === 'ARCHIVED') {
+      await keepDestinationNames(transaction, before);
     }
     const after = await transaction.community.update({
       where: { id },

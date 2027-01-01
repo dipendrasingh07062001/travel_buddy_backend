@@ -13,3 +13,15 @@ export async function lockActiveCommunity(
   `;
   return rows.length === 1;
 }
+
+// Trips from older clients name their destination only through the community,
+// and are hidden once it is archived. Writing the name down keeps them public.
+export async function keepDestinationNames(
+  transaction: Prisma.TransactionClient,
+  community: { id: string; name: string },
+): Promise<void> {
+  await transaction.trip.updateMany({
+    where: { communityId: community.id, destinationName: null },
+    data: { destinationName: community.name },
+  });
+}

@@ -139,7 +139,7 @@ Rules:
 | `POST`   | `/api/v1/admin/communities`                           | Admin | Create a community                            | default   | `src/modules/communities/community-admin.routes.ts` |
 | `GET`    | `/api/v1/admin/communities/{communityId}`             | Admin | One community with its counts                 | default   | `src/modules/communities/community-admin.routes.ts` |
 | `PATCH`  | `/api/v1/admin/communities/{communityId}`             | Admin | Edit name, region, country or description     | default   | `src/modules/communities/community-admin.routes.ts` |
-| `POST`   | `/api/v1/admin/communities/{communityId}/archive`     | Admin | Archive an empty community                    | default   | `src/modules/communities/community-admin.routes.ts` |
+| `POST`   | `/api/v1/admin/communities/{communityId}/archive`     | Admin | Archive an empty or a member-made community   | default   | `src/modules/communities/community-admin.routes.ts` |
 | `POST`   | `/api/v1/admin/communities/{communityId}/reactivate`  | Admin | Reactivate an archived community              | default   | `src/modules/communities/community-admin.routes.ts` |
 | `POST`   | `/api/v1/admin/communities/{communityId}/merge`       | Admin | Merge a duplicate into an active community    | default   | `src/modules/communities/community-admin.routes.ts` |
 | `PUT`    | `/api/v1/admin/communities/{communityId}/cover-image` | Admin | Upload or replace the cover image (multipart) | 20/hour   | `src/modules/communities/community-admin.routes.ts` |

@@ -627,6 +627,31 @@ keep covers, and a merged hub's old slug shows the canonical hub's cover.
   object. Find the key in the warning (or list the `community-covers/<id>/`
   prefix) and delete the object in R2.
 
+### Communities made by members
+
+- `POST /api/v1/communities` with `name`, `description` and optional `region`
+  and `rules`: public at once; the creator owns and follows it. At most 5 per
+  member; names must be free (`COMMUNITY_LIMIT_REACHED`,
+  `COMMUNITY_NAME_TAKEN`).
+- `PATCH /api/v1/communities/:communityId` and
+  `PUT /api/v1/communities/:communityId/cover-image`: the owner, with
+  `expectedVersion`.
+- `DELETE /api/v1/communities/:communityId`: the owner, while nobody else uses
+  it.
+
+`GET /api/v1/communities/:slug` tells a signed-in viewer whether they `joined`
+and whether they are the owner. Following a community is joining it. Creating
+posts and comments needs it (`403 COMMUNITY_MEMBERSHIP_REQUIRED`); reading and
+sharing a trip do not.
+
+### Stories
+
+A post needs text or photos; `title` and `type` are optional, and a missing
+title is `""` in responses. Upload each photo with
+`POST /api/v1/community-images` and send the ids as `imageIds` (up to 4).
+`POST` and `DELETE /api/v1/community-posts/:postId/helpful` set the viewer's
+"helpful" mark. The community's owner can delete any post or comment in it.
+
 ## Connection requests and membership
 
 An authenticated user with a complete minimum profile can send a short,

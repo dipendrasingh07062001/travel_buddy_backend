@@ -60,6 +60,7 @@ export const publicTripInclude = {
       name: true,
       region: true,
       countryCode: true,
+      status: true,
     },
   },
 } satisfies Prisma.TripInclude;

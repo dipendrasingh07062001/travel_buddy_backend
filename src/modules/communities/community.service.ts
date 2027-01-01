@@ -91,4 +91,11 @@ export async function unfollowCommunity(
   if (result === null) {
     throw new AppError(404, 'COMMUNITY_NOT_FOUND', 'Community not found.');
   }
+  if (result === 'OWNER') {
+    throw new AppError(
+      409,
+      'COMMUNITY_OWNER_CANNOT_LEAVE',
+      'You own this community, so you cannot leave it. You can close it while nobody else has joined.',
+    );
+  }
 }
