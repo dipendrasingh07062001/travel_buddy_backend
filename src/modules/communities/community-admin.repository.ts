@@ -261,10 +261,14 @@ export async function mergeAdminCommunities(
   }
   return database.$transaction(
     async (transaction) => {
-      // Consistent lock order avoids a deadlock when two admins merge at once.
+      // Consistent lock order avoids a deadlock when two admins merge at once,
+      // or an owner's account is erased. Communities merged into the source
+      // are redirected below, so they are locked here too; a new one would
+      // have changed the version of the source.
       await transaction.$queryRaw`
         SELECT id FROM communities
         WHERE id IN (${sourceId}::uuid, ${targetId}::uuid)
+          OR merged_into_id = ${sourceId}::uuid
         ORDER BY id FOR UPDATE
       `;
       const [foundSource, foundTarget] = await Promise.all([

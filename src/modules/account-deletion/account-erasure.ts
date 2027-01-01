@@ -41,13 +41,18 @@ async function eraseAccount(
         data: { status: 'COMPLETED', completedAt: now },
       });
       if (claimed.count !== 1) return false;
-      // The account, then its communities, then what is in them: the order
-      // that merging and bringing back a community use.
+      // The account, then every community it has something in, then that: the
+      // order that merging and bringing back a community use.
       await tx.$queryRaw`
         SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
       `;
       await tx.$queryRaw`
-        SELECT id FROM communities WHERE owner_id = ${userId}::uuid
+        SELECT id FROM communities
+        WHERE owner_id = ${userId}::uuid
+          OR id IN (SELECT community_id FROM community_follows
+                    WHERE user_id = ${userId}::uuid)
+          OR id IN (SELECT community_id FROM community_posts
+                    WHERE author_id = ${userId}::uuid)
         ORDER BY id FOR UPDATE
       `;
       const user = await tx.user.findUniqueOrThrow({

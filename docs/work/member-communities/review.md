@@ -153,3 +153,65 @@ the file is stored. C2-4 fixed: the finished heading is checked again. C2-5
 fixed: every address with an ending is checked too. All have tests in
 `member-communities.integration.ts`; the erasure test runs both at once but
 cannot force one exact order, and erasure against a merge has no test.
+
+## Code review, round 3
+
+Verdict: CHANGES REQUESTED
+
+Reviewed `4201466..6ea1703`. Paths below are relative to `src/modules/`.
+
+### Critical
+
+None.
+
+### Medium
+
+- C3-1 [blocking] `account-deletion/account-erasure.ts:49-51,238` and
+  `communities/community-admin.repository.ts:268-271,329-343`. Merge A
+  into B, where A's owner has a published post in A and owns neither B
+  nor C. The post moves to B and A retains its owner. During that owner's
+  erasure, the new lock covers A. A concurrent B-to-C merge can lock B
+  and C and update the post before erasure reaches it. Erasure then waits
+  for the post while merge waits for A to redirect its alias. PostgreSQL
+  must abort one transaction. Lock source, target and affected aliases in
+  a consistent ID order before moving content, rechecking the alias set
+  after locking and retrying if it changed. Add a chained-merge regression
+  test that coordinates the two transactions.
+
+### Minor
+
+None.
+
+### Round 2 verification and owner decision
+
+C2-1, C2-3, C2-4 and C2-5 are addressed. The owner lock includes suspended
+accounts, failed storage writes never create attachable rows, and both
+finished headings and suffixed slugs get privacy checks. C2-2 fixes the
+restore and direct merge cases. The remaining disagreement is whether
+locking owned communities suffices for merges. Merge still locks aliases
+after posts, leaving C3-1 for the owner to decide at the round limit.
+This finding follows from the lock order. I did not reproduce the deadlock.
+
+### Checks
+
+Used the supplied Git Bash wrapper and only the designated throwaway test
+database. Terminal output only under the single-file write restriction.
+
+- `npm run lint` and `npm run typecheck` passed.
+- `npm run test` passed 611/611 across 38 files.
+- `npm run test:integration -- test/member-communities.integration.ts`
+  passed 26/26 with a pg concurrent-query deprecation warning. The erasure
+  test races reactivation without forcing the order and does not run a merge.
+- `git diff --check HEAD~1 HEAD` passed.
+- I did not rerun the full integration suite or other CI steps. The Builder
+  reported 568/569 with the notifications ordering failure also seen on main.
+
+Owner decision (2027-01-01): fix C3-1 and have one extra, fourth review.
+
+Builder reply: C3-1 fixed. A merge locks the communities merged into its source
+together with the source and target, in id order, before anything in them. No
+retry is needed: a merge into the source raises its version, which the merge
+compares after locking. Erasure now also locks the communities the account
+follows or posted in, so a merge of a community it does not own is covered too.
+The new test checks that the chained merge does not hold the post while it waits;
+it fails without the fix.

@@ -857,6 +857,52 @@ describe('staff', () => {
     expect(both.map(({ status }) => status).sort()).toEqual([200, 409]);
   });
 
+  it('merge without touching posts before every community is locked', async () => {
+    const [a, b, c] = await Promise.all(
+      ['First', 'Second', 'Third'].map(async (name) => {
+        const { data } = await call('POST', '/admin/communities', 'admin', {
+          slug: `merge-${name.toLowerCase()}-${run}`,
+          name: `Merge ${name} ${run}`,
+        });
+        return data as { id: string };
+      }),
+    );
+    const post = await database.communityPost.create({
+      data: {
+        communityId: a!.id,
+        authorId: people.member,
+        title: '',
+        body: 'Moves twice',
+        type: 'DISCUSSION',
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
+    });
+    const merge = (from: string, to: string, version: number) =>
+      call('POST', `/admin/communities/${from}/merge`, 'admin', {
+        targetCommunityId: to,
+        expectedVersion: version,
+        expectedTargetVersion: 1,
+        reason: 'These are duplicates.',
+      });
+    expect((await merge(a!.id, b!.id, 1)).status).toBe(200);
+    // Erasing the owner of the first one holds that community and then wants
+    // the post; the second merge must wait without holding the post.
+    const second = await during(
+      'communities',
+      a!.id,
+      () => merge(b!.id, c!.id, 2),
+      (tx) => tx.$queryRaw`
+        SELECT id FROM community_posts WHERE id = ${post.id}::uuid
+        FOR UPDATE NOWAIT
+      `,
+    );
+    expect(second.status).toBe(200);
+    expect(
+      await database.community.count({ where: { mergedIntoId: c!.id } }),
+    ).toBe(2);
+  });
+
   it('can bring one back while its owner is being erased', async () => {
     const mine = (await create('leaver', `Left Behind ${run}`)).data;
     await database.communityPost.create({
